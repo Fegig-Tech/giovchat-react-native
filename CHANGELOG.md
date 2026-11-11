@@ -1,0 +1,64 @@
+# Changelog
+
+## [Unreleased]
+
+## [0.2.0]
+
+First public release, published as **`@giovchat/react-native`** (pre-release builds were named `@fegig/giovchat-rn`; replace that name in your imports and dependencies). Parity with the GiovChat web widget, following the Giov visitor protocol v1 (https://giovchat.app/docs). MIT licensed.
+
+### Added
+
+- **Formatted replies:** messages render Chat Markdown (bold, italic, strike, underline, code, lists, quotes, headings, links) with the widget's grammar; only http(s)/mailto links open.
+- **Streaming:** GiovBot replies appear as they are written and become the saved reply without being redrawn.
+- **Header identity:** the bot's name and avatar while it answers, the teammate's name and photo once a person takes over, otherwise the team. Uses the new `botAvatarUrl` and `attachments` fields of `/widget/config`.
+- **Privacy:** a header menu links to `privacyPolicyUrl` from `/widget/config` (https only), else Giov's privacy page, as in the web widget.
+- **Outbox:** messages typed offline or while reconnecting are queued and sent in order with stable client message ids, so a resend is never stored twice. Save failures are retried (2 s, 4 s) and then shown as **Not sent · Tap to retry**. A message unanswered for 10 s triggers a reconnect. A message that was not sent can be dropped (**Discard**), e.g. one the server refused.
+- **Composer:** text over 2000 characters (UTF-16 units) is cut, never dropped, and never through an emoji; there is no native `maxLength`. `clampMessage` is exported. The composer stays editable while files upload.
+- **Catch-up:** history is reloaded after every reconnect and when the app returns to the foreground. When the catch-up fails, messages typed while offline are still sent on the new socket.
+- **Typing:** the visitor's typing is sent once per burst and ends after 2.5 s of quiet or on send. A `typing_end` from the other sender (person or GiovBot) does not hide the indicator; `onTyping` passes `isBot` with `typing_end` too.
+- **Attachments:** `attachmentPicker` prop (host adapter; see README for Expo and bare examples), the agent's attachment policy, upload progress, image previews, and authenticated downloads with the per-conversation access token.
+- **Uploads:** 404 forgets the conversation like a closed one, 401/403 ends the session, 429 is `rate_limited` and 5xx `server` (both with `retryAfterSeconds`), other 4xx `upload_failed`. The whole upload, retry included, gives up after 120 s (`UPLOAD_TIMEOUT_MS`).
+- **Images:** links that fall back to the 15-minute visitor token are renewed before it expires (on new messages, at most once a minute, as in the web widget); an image that failed shows "Image unavailable" and loads again when its link changes. `ChatClient.renewVisitorToken()` and `visitorTokenExpiresAt`.
+- **Unread count:** `keepConnected`, `onUnreadCountChange` and `useGiovChatUnreadCount()`.
+- **Push notifications:** `GiovChatHandle.registerPushToken(token, platform, options?)` and `unregisterPushToken(token)`, also on `ChatClient`, with optional `{ environment, appId, locale }` (type `GiovPushOptions`); pass `environment: "sandbox"` from iOS development builds. The device language (or the `locale` prop) is sent by default. The server's visitor push route is detected once; against a server without it, registration resolves `{ registered: false, reason: "unsupported" }` and makes no further requests.
+  - Push requests carry `X-Giov-Client` and renew the visitor token once on 401.
+  - The last registered token is registered again when a new conversation starts after the team closed the previous one; `reset()` and `unregisterPushToken()` forget it.
+  - `unregisterPushToken` works while the chat is closed or hidden (stored session, fresh visitor token); standalone `unregisterPushToken(baseUrl, tenantKey, session, token)` is exported.
+  - A registration made before any conversation exists waits for it and resolves `no_conversation` on unmount, `reset()`, or a refused identity.
+- **Interface languages:** English, French, Spanish, Portuguese and German, following the device; `locale` and `strings` props; translated error messages.
+- **Theme:** `theme` prop overrides the dashboard setting.
+- **Accessibility:** the typing indicator is announced by its label; replies that arrive are announced to screen readers; pre-chat fields are labelled; text on the brand colour is black or white by WCAG contrast, and sender labels, times and the header status keep 4.5:1 on their background.
+- **Client marker:** `GET /widget/config` names the SDK (`X-Giov-Client: react-native/0.2.0`), as the protocol specifies.
+- **Protocol conformance:** the markdown passes every protocol conformance vector; tests cover the protocol's outbox, reconnect, identity and streaming rules.
+- **Headless exports:**
+  - `Outbox`, `ChatClient.send`, `onAck`, `onStream`, `onAttachmentAccess`, `sendTyping`, `sendTypingEnd`, `uploadAttachment`, `retryMessage`, `reconnectNow`;
+  - `parseChatMarkdown`, `headerIdentity`, `messageSenderLabel`, `reduceAgentTyping`;
+  - the attachment policy helpers, `GIOVCHAT_STRINGS`, `resolveStrings` and `resolveLocale`.
+- **Message fields** (`GiovMessage`): `senderAvatar`, `attachments`, and local-only `status`, `clientMessageId` and `isStreaming`.
+- **History** (`fetchConversationHistory`): also returns `assignedAgentName`, `assignedAgentAvatar` and `attachmentAccess`.
+- **Error codes:** `upload_failed`, `workspace_busy` (503: the workspace is at its plan's limit of open conversations), `identity_rejected` (`401 invalid_user_hash`), `rate_limited` (with `GiovChatError.retryAfterSeconds`).
+- **Strings:** `discard`, `menu`, `privacyPolicy`, `newMessage` and `imageUnavailable` in every language.
+
+### Changed
+
+- **Package name:** `@giovchat/react-native` (was `@fegig/giovchat-rn`).
+- **Conversations start with the visitor's first message** (or the pre-chat form), not when the chat opens, so opening the screen never creates an empty conversation. A stored conversation is still resumed at once. New `ready` phase. Sending the first message, submitting the pre-chat form or returning from the background does not reload the configuration.
+- **First connection:** a failed start retries by itself with the protocol backoff while the error shows, as the web widget does (not for `identity_rejected` or `invalid_session`).
+- **Closed or deleted conversations are forgotten:** history `status: "closed"`, a `404`, a `409` on resume, or a socket closed with "Conversation deleted". The stored pair is removed and the next message starts a new conversation (0.1 showed an error with "Try again").
+- **Dead sessions:** history renews the visitor token once on 401; a session that is still refused (on the catch-up, a reconnect or an upload) ends the chat and forgets the stored session instead of leaving a banner over a dead chat.
+- **Session storage key:** the API, workspace, `sessionKey` and `userId` only; a change of name, email or phone keeps the conversation. A session stored by a pre-release build under the older key (which included the contact details) is moved to the new key on first load.
+- **Connection rules from the protocol:**
+  - the socket URL uses `role=user`;
+  - opening gives up after 10 s;
+  - a ping every 25 s, and a missing pong after 10 s closes the socket; a socket that stops answering pings (or leaves a message unacknowledged) is dropped at once rather than waiting for the native close;
+  - reconnects wait `min(1500 × 2^n, 15000)` ms plus jitter;
+  - after each reconnect the history is merged before the outbox is resent.
+- **Background:** the socket closes 5 s after the app goes to the background, and iOS `inactive` (Control Centre, system prompts) does not drop it. A quick return catches up on history; a longer one reconnects.
+- History reads the camelCase fields first; the snake_case ones are deprecated aliases.
+- `ChatClient.sendMessage()` queues while the connection is being restored instead of rejecting with `disconnected`, and no longer gives up after 15 seconds. It rejects when the server refuses the message or `disconnect()` is called first.
+- `connect()` keeps messages queued before it, and a second `connect()` while a visitor token is being fetched does not fail with `disconnected`; `disconnect()` keeps unsent messages in the outbox (they go out on the next connection).
+- Server error frames are applied to the message they concern instead of failing every pending send; an `error` frame with a code the client does not know fails the oldest message still sending, as the AsyncAPI says.
+
+## [0.1.0]
+
+First release.

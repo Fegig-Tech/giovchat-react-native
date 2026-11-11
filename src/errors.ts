@@ -1,0 +1,30 @@
+export type GiovChatErrorCode =
+  | "network" | "timeout" | "invalid_response" | "invalid_session" | "conversation_closed"
+  | "connection_failed" | "disconnected" | "send_failed" | "upload_failed" | "workspace_busy" | "storage" | "server"
+  /** `401 invalid_user_hash`: the workspace requires a signed identity and `userHash` is wrong or missing. */
+  | "identity_rejected"
+  /** `429 rate_limited`: wait `retryAfterSeconds` before trying again. */
+  | "rate_limited";
+
+export class GiovChatError extends Error {
+  constructor(
+    public readonly code: GiovChatErrorCode,
+    message: string,
+    public readonly status?: number,
+    /** From `Retry-After` on `429` and `503` answers, in seconds. */
+    public readonly retryAfterSeconds?: number,
+  ) {
+    super(message);
+    this.name = "GiovChatError";
+  }
+}
+
+export function chatError(error: unknown): GiovChatError {
+  return error instanceof GiovChatError ? error : new GiovChatError("network", "Unable to reach chat. Please try again.");
+}
+
+/** `Retry-After` in seconds (the protocol never sends a date); undefined when absent or malformed. */
+export function retryAfterSeconds(value: string | null | undefined): number | undefined {
+  const seconds = Number(value?.trim());
+  return value?.trim() && Number.isFinite(seconds) && seconds >= 0 ? Math.min(seconds, 3600) : undefined;
+}

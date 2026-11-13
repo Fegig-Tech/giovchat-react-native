@@ -1,6 +1,6 @@
 {
   "name": "@giovchat/react-native",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "React Native SDK for the GiovChat live chat platform",
   "license": "MIT",
   "author": "Fegig Tech",

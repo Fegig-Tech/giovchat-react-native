@@ -217,7 +217,7 @@ Any string can be replaced through `strings`; see `GiovChatStrings` for the keys
 
 - **Theme:** the dashboard setting (`light`, `dark`, `auto`) applies; `auto` follows the device. Override it with `theme`.
 - **Colour:** the dashboard's primary colour applies; override it with `primaryColor`.
-- **Fonts and colours of each surface:** `styleOverrides`.
+- **Fonts and colours of each surface:** `styleOverrides`. A slot you leave out keeps the SDK's themed default.
 
 ```tsx
 import { GiovChat, type GiovChatStyleOverrides } from "@giovchat/react-native";
@@ -236,6 +236,7 @@ const chatStyles = {
   input: { backgroundColor: "#ffffff", color: "#0f172a" },
   button: { backgroundColor: "#2563eb" },
   buttonText: { color: "#ffffff" },
+  branding: { backgroundColor: "#f8fafc", color: "#334155", brandColor: "#1d4ed8" },
 } satisfies GiovChatStyleOverrides;
 
 <GiovChat tenantKey="YOUR_TENANT_KEY" styleOverrides={chatStyles} />;
@@ -250,12 +251,60 @@ const chatStyles = {
 | `agentText`, `visitorText` | Same text properties | Message content (every formatted run), sender labels and timestamps; agent text also covers greeting and typing |
 | `formTitle`, `label`, `buttonText`, `hint`, `errorText` | Same text properties | Form heading and labels, button text, loading hint, attachment chips, errors; hint colour also controls input placeholders |
 | `input` | Text properties plus `backgroundColor` | Composer and all pre-chat inputs |
+| `branding` | `fontFamily`, `color`, `brandColor`, `backgroundColor` | The "Powered by GiovChat" footer: its font, "Powered by" colour, "GiovChat" link colour and background |
 
-The top-level `fontFamily` is the default for customizable text; a slot's `fontFamily` takes precedence. Colours must be React Native colour strings; use readable foreground/background combinations. Registered style IDs, style arrays, unsupported slots and unsupported properties are ignored at runtime, including for JavaScript callers. Font sizes, spacing, dimensions, borders, positioning, visibility, opacity and the branding footer remain SDK-controlled.
+The top-level `fontFamily` is the default for every customizable text slot and the footer; a slot's own `fontFamily` takes precedence. `fontWeight` is `normal`, `bold` or `100` to `900`; `fontStyle` is `normal` or `italic`. Colours are `#rgb`, `#rrggbb`, `rgb()` or `rgba()` strings (the footer needs these forms, see below); use readable foreground/background combinations. Registered style IDs, style arrays, unsupported slots and unsupported properties are ignored at runtime, including for JavaScript callers. Font sizes, spacing, dimensions, borders, positioning, visibility and opacity remain SDK-controlled.
 
-### Branding and plans
+### The footer and plans
 
-The widget reads `showBranding` from the server's `/widget/config` response. Starter and Pro always display **Powered by GiovChat**; higher plans can remove it in the dashboard. Branding stays visible when the field is missing or configuration cannot be loaded; only an explicit server `false` hides it. Its font, colours and background are isolated from all style overrides. Headless integrations render their own UI and must honour the server's branding policy.
+The **Powered by GiovChat** footer follows your app's style but stays on. The top-level `fontFamily` and the `branding` slot apply to it; its layout, size (12 pt) and text are fixed, and it cannot be hidden with a style. Contrast is enforced: "Powered by" and "GiovChat" must each reach 4.5:1 (WCAG AA) against the footer background. An override that is transparent or has any alpha below 1, is not a hex/`rgb()` colour (named colours cannot be checked), or fails the ratio is ignored for that property: the SDK default is used (`#52525b` text, `#7c3aed` link on `#ffffff`; black or white when the default is unreadable on your own background) and a warning is logged in development.
+
+Removal is a plan feature. The widget reads `showBranding` from the server's `/widget/config` response: Starter and Pro always show the footer; Business and Advanced can remove it in **Settings > Chat widget > Appearance**. It stays visible when the field is missing or configuration cannot be loaded; only an explicit server `false` hides it.
+
+## Build your own UI
+
+Use the headless client when the built-in screen does not fit your design. See **Headless usage** below. If you build your own screen, show the footer when the workspace's `showBranding` is true (Starter and Pro workspaces): `<GiovBranding />` reads the setting and takes the same style overrides. This is a plan term we cannot enforce in code.
+
+```tsx
+import { GiovBranding } from "@giovchat/react-native";
+
+// With a config you already fetched:
+<GiovBranding showBranding={config.showBranding} styleOverrides={{ fontFamily: "YourAppFont", branding: { backgroundColor: "#f8fafc" } }} />
+// Or let it read the workspace config (renders nothing when the plan removed branding):
+<GiovBranding tenantKey="YOUR_TENANT_KEY" />
+```
+
+## Ratings and answer feedback
+
+When the team (or GiovBot, or the workspace's "ask for a rating when a conversation is closed" setting) asks the visitor to rate the conversation, the chat draws a **rating card** under that message: five faces (Very bad to Great, each with an accessibility label), an optional comment (up to 1,000 characters) and **Send**. After the answer the card shows **Thanks** and the chosen face; the visitor can change it until the server's deadline (`closesAt`), after which the card is read-only. A card the team replaced draws nothing. Under every finished GiovBot answer the chat also shows thumbs up and down; a thumbs-down offers an optional reason (up to 300 characters). Against a server without these routes the thumbs disappear and no card ever arrives. Everything is translated in the five shipped languages (`strings` overrides: `rateTitle`, `ratingFace`, `ratingSend`, `ratingThanks`, `answerGood`, `answerBad`, ...).
+
+Nothing to set up. To take control:
+
+```tsx
+import { GiovChat, useGiovRating, type GiovChatHandle } from "@giovchat/react-native";
+
+// Your own prompt: turn the built-in card off and read/answer the request yourself.
+const chat = useRef<GiovChatHandle>(null);
+<GiovChat ref={chat} tenantKey="YOUR_TENANT_KEY" ratingCard={false} answerFeedback={false}
+  onRatingRequested={(request) => showMyBanner(request.requestId, request.closesAt)}
+  onRatingSubmitted={(result) => console.log(result.score)}
+  onAnswerFeedback={({ messageId, value, reason }) => track(messageId, value, reason)} />;
+
+function RateButton() {
+  const rating = useGiovRating();                 // { request, supported, submit, submitFeedback, show }
+  if (!rating.request) return null;               // nothing to rate right now
+  return <Button title={rating.request.answered ? "Change my rating" : "Rate us"} onPress={rating.show} />; // opens the built-in sheet
+}
+
+await chat.current?.submitRating(5, { comment: "Quick answer" });    // headless; requestId defaults to the open card
+await chat.current?.submitAnswerFeedback(messageId, "down", { reason: "Wrong date" });
+chat.current?.getRatingRequest();                  // { requestId, messageId, closesAt, answered, score?, comment? } | null
+chat.current?.showRating();                        // the built-in sheet; false when there is no card
+```
+
+`submitRating` and `submitAnswerFeedback` reject with a `GiovChatError` whose `code` is one of `invalid_rating`, `invalid_feedback`, `request_not_found`, `message_not_found`, `request_replaced`, `rating_closed`, `too_many_changes` (at most 20 changes), `rate_limited` (wait `retryAfterSeconds`), `invalid_session`, or `unsupported` (an older server). The rating sheet is its own `Modal`, so it also opens while the chat is hidden (the chat must be connected: mounted with `visible` or `keepConnected`). When the team closes the conversation it stays on screen read-only (history visible, a rating card still answerable, the composer replaced by **Start a new conversation**); the card sent on close therefore renders even after the close. A card's optional hosted-page `url` is never needed: the SDK answers with the visitor token.
+
+Headless clients use `ChatClient.submitRating`, `ChatClient.submitAnswerFeedback` and `ChatClient.onRating(frame)` (the socket frame that patches a card live, or announces its replacement), plus `parseRatingFrame`, `patchRating`, `supersedeRatings` and `pendingRatingRequest` for the state.
 
 ## Props
 
@@ -271,7 +320,7 @@ The widget reads `showBranding` from the server's `/widget/config` response. Sta
 | `baseUrl` | `string` | `https://api.giovchat.app` | API base URL override |
 | `primaryColor` | `string` | From dashboard | Brand colour override |
 | `theme` | `"light" \| "dark" \| "auto"` | From dashboard | Theme override; `auto` follows the device |
-| `styleOverrides` | `GiovChatStyleOverrides` | none | Allowlisted font and colour overrides |
+| `styleOverrides` | `GiovChatStyleOverrides` | none | Allowlisted font and colour overrides, including the `branding` footer slot |
 | `locale` | `string` | Device language | Interface language |
 | `strings` | `Partial<GiovChatStrings>` | none | Replace any interface string |
 | `attachmentPicker` | `GiovChatAttachmentPicker` | none | Enables attachments (when the agent allows them) |
@@ -280,14 +329,19 @@ The widget reads `showBranding` from the server's `/widget/config` response. Sta
 | `onConversationStart` | `(id: string) => void` | — | Called once with the conversation ID |
 | `onError` | `(error: GiovChatError) => void` | — | Every failure, with a `code` |
 | `onConnectionStatusChange` | `(status) => void` | — | `"connecting" \| "connected" \| "disconnected"` |
+| `ratingCard` | `boolean` | `true` | Draw the conversation rating card |
+| `answerFeedback` | `boolean` | `true` | Thumbs under GiovBot answers |
+| `onRatingRequested` | `(request) => void` | — | A rating card the visitor has not answered arrived |
+| `onRatingSubmitted` | `(result) => void` | — | The rating was stored |
+| `onAnswerFeedback` | `(feedback) => void` | — | A thumb was stored |
 
-`ref` (`GiovChatHandle`): `reset()` clears this identity's session and starts fresh; `registerPushToken(token, platform, options?)` and `unregisterPushToken(token)` manage push (see above).
+`ref` (`GiovChatHandle`): `reset()` clears this identity's session and starts fresh; `registerPushToken(token, platform, options?)` and `unregisterPushToken(token)` manage push (see above); `submitRating`, `submitAnswerFeedback`, `getRatingRequest` and `showRating` handle ratings (see "Ratings and answer feedback").
 
-`onError` codes: `network`, `timeout`, `invalid_response`, `invalid_session` (the stored session is gone), `conversation_closed`, `connection_failed`, `disconnected`, `send_failed`, `upload_failed`, `workspace_busy`, `identity_rejected` (the workspace requires a signed identity and `userHash` is wrong or missing), `storage`, `server`, `rate_limited` (with `retryAfterSeconds`).
+`onError` codes: `network`, `timeout`, `invalid_response`, `invalid_session` (the stored session is gone), `conversation_closed`, `connection_failed`, `disconnected`, `send_failed`, `upload_failed`, `workspace_busy`, `identity_rejected` (the workspace requires a signed identity and `userHash` is wrong or missing), `storage`, `server`, `rate_limited` (with `retryAfterSeconds`); the rating calls add `unsupported`, `invalid_rating`, `invalid_feedback`, `request_not_found`, `message_not_found`, `request_replaced`, `rating_closed` and `too_many_changes`.
 
 ## Headless usage
 
-For a fully custom UI, the transport and helpers are exported. `ChatClient` owns the WebSocket; pass it an `Outbox` that outlives it if you reconnect with new clients.
+For a fully custom UI (`config.showBranding`, `config.primaryColor`, `config.title` come from `fetchWidgetConfig`; `GiovChatError.code` tells why a call failed), the transport and helpers are exported. `ChatClient` owns the WebSocket; pass it an `Outbox` that outlives it if you reconnect with new clients.
 
 ```ts
 import { ChatClient, Outbox, createConversation, fetchConversationHistory, fetchWidgetConfig, DEFAULT_BASE_URL } from "@giovchat/react-native";
@@ -313,13 +367,16 @@ client.sendTyping(); client.sendTypingEnd();
 const upload = await client.uploadAttachment({ uri, name, type }, (progress) => {});
 client.send("", [upload.url]);
 client.retryMessage(failedId);
+await client.submitRating(5, { comment: "Great help" });   // answers the open rating card (1 to 5)
+await client.submitAnswerFeedback(messageId, "up");         // thumbs on a GiovBot answer: "up" | "down" | "none"
 client.disconnect();
 ```
 
+- `client.onConversationState(cb)` reports the team closing or reopening the conversation (`status: "open" | "closed"`; absent on older servers, where the history's `closed` decides).
 - `parseChatMarkdown(text)` returns the formatted tree the built-in UI renders.
 - `headerIdentity(config, agentName, agentAvatar)` gives the header rule.
 - On typing: `isBot` is `true` for AI, `false` for a person and `undefined` for an older sender. Never infer AI typing from `config.botEnabled`.
-- Headless integrations must honour the server's branding policy.
+- Show `<GiovBranding />` (or your own footer) when `config.showBranding` is true; see **Build your own UI**.
 
 ## Upgrading from 0.1
 

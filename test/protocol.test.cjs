@@ -71,12 +71,22 @@ async function sessionHarness({ historyStatus = "open" } = {}, run) {
   }
 }
 
-test("a closed conversation is forgotten; the next message starts a new one", async () => {
+test("a closed conversation stays on screen read-only; starting a new one forgets it, and the next message creates it", async () => {
   await sessionHarness({ historyStatus: "closed" }, async (chat) => {
-    await chat.until(() => chat.session.phase === "ready" && chat.session.error?.code === "conversation_closed");
+    await chat.until(() => chat.session.closed === true);
+    assert.equal(chat.session.phase, "active");
+    assert.notEqual(chat.storage.saved, null, "the pair is kept while the closed conversation is shown");
+    assert.equal(chat.session.hasConversation, true);
+    let sent;
+    await act(async () => { sent = await chat.session.send("too late"); });
+    assert.equal(sent, false, "a closed conversation takes no messages");
+    chat.close("open");
+    await act(async () => { await chat.session.startNew(); });
+    await chat.until(() => chat.session.phase === "ready");
+    assert.equal(chat.session.closed, false);
     assert.equal(chat.storage.saved, null, "the stored pair is removed");
     assert.equal(chat.session.hasConversation, false);
-    chat.close("open");
+    assert.equal(chat.session.messages.length, 0);
     await act(async () => { await chat.session.send("Hello again"); });
     await chat.until(() => chat.session.phase === "active");
     assert.equal(chat.calls.created, 1, "a new conversation was started by the message");

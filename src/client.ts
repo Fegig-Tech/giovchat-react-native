@@ -1,6 +1,9 @@
-import type { GiovChatContact, GiovChatSession, GiovMessage, GiovWidgetConfig, MessageHandler, StatusHandler } from "./types";
+import type {
+  GiovChatContact, GiovChatSession, GiovFeedbackValue, GiovMessage, GiovRatingResult, GiovWidgetConfig, MessageHandler, StatusHandler,
+} from "./types";
 import { GiovChatError, chatError, retryAfterSeconds } from "./errors";
 import { object, parseMessage } from "./protocol";
+import { MAX_FEEDBACK_REASON, MAX_RATING_COMMENT, parseRatingFrame, parseRatingResult, ratingError, type GiovRatingFrame } from "./rating";
 import { safeImageUrl } from "./identity";
 import { deviceLocale } from "./i18n";
 import { Outbox } from "./outbox";
@@ -17,7 +20,7 @@ import {
 export const DEFAULT_BASE_URL = "https://api.giovchat.app";
 
 /** Keep in step with package.json; sent so the dashboard can show where the chat is installed. */
-export const SDK_VERSION = "0.2.0";
+export const SDK_VERSION = "0.3.0";
 export const CLIENT_HEADER = { "X-Giov-Client": `react-native/${SDK_VERSION}` };
 
 export function normalizeBaseUrl(value: string): string {
@@ -186,6 +189,14 @@ export interface ChatClientOptions {
   flushOnOpen?: boolean;
 }
 
+/** The `conversation_state` frame. */
+export interface GiovConversationState {
+  status?: "open" | "closed";
+  handedOff?: boolean;
+  assignedAgentName?: string;
+  assignedAgentAvatar?: string;
+}
+
 /** A GiovBot reply arriving word by word: the whole text so far, then `end` once it is saved or dropped. */
 export type GiovStreamEvent = { streamId: string; content: string; end?: false } | { streamId: string; end: true };
 
@@ -232,6 +243,8 @@ export class ChatClient {
   private ackCbs = new Set<(clientMessageId: string, message: GiovMessage) => void>();
   private streamCbs = new Set<(event: GiovStreamEvent) => void>();
   private accessCbs = new Set<(access: AttachmentAccess) => void>();
+  private ratingCbs = new Set<(frame: GiovRatingFrame) => void>();
+  private stateCbs = new Set<(state: GiovConversationState) => void>();
   private pending = new Map<string, Array<{ resolve: (message: GiovMessage) => void; reject: (error: GiovChatError) => void }>>();
   private timer: ReturnType<typeof setTimeout> | null = null;
   private heartbeat: ReturnType<typeof setInterval> | null = null;
@@ -246,6 +259,7 @@ export class ChatClient {
   private widgetToken: WidgetToken | null = null;
   private tokenRequest: Promise<WidgetToken> | null = null;
   private pushUnsupported = false;
+  private ratingsUnsupportedFlag = false;
   private readonly baseUrl: string;
   readonly outbox: Outbox;
 
@@ -264,6 +278,13 @@ export class ChatClient {
   onStream(cb: (event: GiovStreamEvent) => void): () => void { this.streamCbs.add(cb); return () => { this.streamCbs.delete(cb); }; }
   /** A newer attachment download token arrived (with a visitor token). */
   onAttachmentAccess(cb: (access: AttachmentAccess) => void): () => void { this.accessCbs.add(cb); return () => { this.accessCbs.delete(cb); }; }
+  /** A rating card was answered or changed (on any device), or replaced by a newer one. */
+  onRating(cb: (frame: GiovRatingFrame) => void): () => void { this.ratingCbs.add(cb); return () => { this.ratingCbs.delete(cb); }; }
+  /**
+   * The conversation was closed or reopened (`conversation_state` frame, sent on close and reopen) or handed
+   * to someone. `status` is absent on older servers: keep using the history's `status` there.
+   */
+  onConversationState(cb: (state: GiovConversationState) => void): () => void { this.stateCbs.add(cb); return () => { this.stateCbs.delete(cb); }; }
   private emit<T>(callbacks: Set<(value: T) => void>, value: T): void {
     for (const cb of callbacks) { try { cb(value); } catch { /* Host callbacks cannot break transport cleanup. */ } }
   }
@@ -424,6 +445,21 @@ export class ChatClient {
       } else if (entry) {
         this.settle(data.clientMessageId, null);
       }
+      return;
+    }
+    if (data.type === "conversation_state") {
+      const status = data.status === "closed" || data.status === "open" ? data.status : undefined;
+      this.emit(this.stateCbs, {
+        ...(status ? { status } : {}),
+        ...(typeof data.handedOff === "boolean" ? { handedOff: data.handedOff } : {}),
+        ...(typeof data.assignedAgentName === "string" ? { assignedAgentName: data.assignedAgentName } : {}),
+        ...(typeof data.assignedAgentAvatar === "string" ? { assignedAgentAvatar: data.assignedAgentAvatar } : {}),
+      });
+      return;
+    }
+    if (data.type === "rating") {
+      const frame = parseRatingFrame(data);
+      if (frame) this.emit(this.ratingCbs, frame);
       return;
     }
     if (data.type && data.type !== "message") return;
@@ -630,6 +666,60 @@ export class ChatClient {
     const send = async (visitorToken: string) => pushFetch(this.baseUrl, session, method, visitorToken, body);
     const response = await send((await this.token()).token);
     return response.status === 401 ? send((await this.token(true)).token) : response;
+  }
+
+  /** True once the server answered a rating or feedback route with 404: an older server, so the controls are hidden. */
+  get ratingsUnsupported(): boolean { return this.ratingsUnsupportedFlag; }
+
+  /**
+   * Answers the conversation's rating card (`POST /conversations/{id}/rating`). Omit `requestId` to answer the
+   * open card. The same answer again is a no-op; a different one replaces it until the card closes. Rejects with a
+   * `GiovChatError` whose code is `invalid_rating`, `request_not_found`, `request_replaced`, `rating_closed`,
+   * `too_many_changes`, `rate_limited` (with `retryAfterSeconds`), `unsupported` (an older server) or a transport code.
+   */
+  async submitRating(score: number, options: { comment?: string; requestId?: string } = {}): Promise<GiovRatingResult> {
+    if (!Number.isInteger(score) || score < 1 || score > 5) throw new GiovChatError("invalid_rating", "The score must be a whole number from 1 to 5.");
+    const comment = options.comment?.trim();
+    if (comment && comment.length > MAX_RATING_COMMENT) throw new GiovChatError("invalid_rating", "The comment is too long.");
+    const body = await this.visitorPost("/rating", { score, ...(options.requestId ? { requestId: options.requestId } : {}), ...(comment ? { comment } : {}) });
+    const result = parseRatingResult(body, options.requestId);
+    if (!result) throw new GiovChatError("invalid_response", "Invalid rating response.");
+    return result;
+  }
+
+  /** Thumbs up or down on a GiovBot answer (`POST /conversations/{id}/messages/{messageId}/feedback`); `none` takes the vote back. */
+  async submitAnswerFeedback(messageId: string, value: GiovFeedbackValue, options: { reason?: string } = {}): Promise<void> {
+    if (!messageId || !["up", "down", "none"].includes(value)) throw new GiovChatError("invalid_feedback", "The vote must be up, down or none.");
+    const reason = value === "down" ? options.reason?.trim() : undefined;
+    if (reason && reason.length > MAX_FEEDBACK_REASON) throw new GiovChatError("invalid_feedback", "The reason is too long.");
+    await this.visitorPost(`/messages/${encodeURIComponent(messageId)}/feedback`, { value, ...(reason ? { reason } : {}) });
+  }
+
+  /** One visitor-token POST on this conversation, the token renewed once on 401 (protocol "Tokens"). */
+  private async visitorPost(path: string, payload: Record<string, unknown>): Promise<unknown> {
+    const session = this.session;
+    if (!session) throw new GiovChatError("disconnected", "Chat closed.");
+    const url = `${this.baseUrl}/conversations/${encodeURIComponent(session.conversationId)}${path}`;
+    const send = async (token: string) => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 15000);
+      try {
+        const response = await fetch(url, {
+          method: "POST", signal: controller.signal,
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, ...CLIENT_HEADER },
+          body: JSON.stringify(payload),
+        });
+        return { status: response.status, body: await response.json().catch(() => null), retryAfter: response.headers?.get?.("Retry-After") ?? null };
+      } catch {
+        throw new GiovChatError(controller.signal.aborted ? "timeout" : "network", controller.signal.aborted ? "Chat request timed out. Please try again." : "Unable to reach chat. Please try again.");
+      } finally { clearTimeout(timer); }
+    };
+    let reply = await send((await this.token()).token);
+    if (reply.status === 401) reply = await send((await this.token(true)).token);
+    if (reply.status >= 200 && reply.status < 300) return reply.body;
+    const failure = ratingError(reply.status, reply.body, reply.retryAfter);
+    if (failure.code === "unsupported") this.ratingsUnsupportedFlag = true;
+    throw failure;
   }
 
   private rejectPending(): void {

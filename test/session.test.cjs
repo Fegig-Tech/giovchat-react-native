@@ -359,9 +359,11 @@ test("push: a new conversation after the team closed the last one is registered 
     const pushes = () => chat.server.requests.filter((request) => request.path.endsWith("/push-token") && request.init.method === "POST");
     assert.equal(pushes()[0].path, "/conversations/conv-1/push-token");
     assert.equal(pushes()[0].init.headers["X-Giov-Client"].startsWith("react-native/"), true, "the push request names the SDK");
-    // The team closes it: the catch-up sees it and the chat forgets it.
+    // The team closes it: the catch-up sees it and keeps it read-only until a new one is started.
     await act(async () => FakeSocket.last().close());
-    await until(() => chat.session.error?.code === "conversation_closed");
+    await until(() => chat.session.closed === true);
+    await act(async () => { await chat.session.startNew(); });
+    await until(() => chat.session.phase === "ready");
     await act(async () => { await chat.session.send("a new question"); });
     await until(() => pushes().length === 2);
     assert.equal(pushes()[1].path, "/conversations/conv-2/push-token");
@@ -451,5 +453,22 @@ test("image links using the visitor token are renewed before it expires, which c
     await act(async () => FakeSocket.last().receive({ id: "a9", role: "agent", content: "see attached", createdAt: Date.now() }));
     await act(async () => { await new Promise((done) => setTimeout(done, 30)); });
     assert.equal(chat.server.calls.tokens, renewed, "at most one renewal a minute");
+  });
+});
+
+test("a conversation_state frame closes the chat read-only at once and a reopen restores the composer", async () => {
+  await harness({ props: { visible: true } }, async (chat) => {
+    await until(() => chat.session.phase === "ready");
+    await begin(chat);
+    assert.equal(chat.session.closed, false);
+    // A frame without a status (older server) changes nothing.
+    await act(async () => FakeSocket.last().receive({ type: "conversation_state", handedOff: true, assignedAgentName: "Ada" }));
+    assert.equal(chat.session.closed, false);
+    await act(async () => FakeSocket.last().receive({ type: "conversation_state", handedOff: true, assignedAgentName: "Ada", assignedAgentAvatar: null, status: "closed" }));
+    assert.equal(chat.session.closed, true, "closed without waiting for a catch-up");
+    assert.equal(chat.session.phase, "active");
+    assert.equal(await chat.session.send("too late"), false, "read-only");
+    await act(async () => FakeSocket.last().receive({ type: "conversation_state", handedOff: true, assignedAgentName: "Ada", status: "open" }));
+    assert.equal(chat.session.closed, false, "reopened: the normal composer is back");
   });
 });

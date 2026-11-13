@@ -6,6 +6,8 @@ import { useWidgetStyles } from "./WidgetStyles";
 import { GiovBotMark } from "./GiovBotMark";
 import { ChatMarkdown } from "./ChatMarkdown";
 import { AttachmentList } from "./Attachments";
+import { AnswerFeedback, RatingCard, type RateFn, type VoteFn } from "./RatingCard";
+import { canVoteOn } from "../rating";
 import { messageSenderLabel } from "../identity";
 import { useGiovChatStrings } from "../i18n";
 import { isLightBackground, secondaryTextOn, textOn } from "../color";
@@ -21,11 +23,17 @@ export interface MessageBubbleProps {
   onRetry?: (message: GiovMessage) => void;
   /** Drops a visitor message that failed to send (a refused one can never succeed on retry). */
   onDiscard?: (message: GiovMessage) => void;
+  /** Draw the conversation rating card under a message that carries one (default true). */
+  ratingCard?: boolean;
+  /** Answers the card. Without it the card is read-only. */
+  onRate?: RateFn;
+  /** Thumbs under GiovBot answers. Without it no thumbs are drawn. */
+  onVote?: VoteFn;
 }
 
 const identity = (url: string) => url;
 
-export function MessageBubble({ message, primaryColor, dark, botName, resolveAttachmentUrl = identity, onRetry, onDiscard }: MessageBubbleProps) {
+export function MessageBubble({ message, primaryColor, dark, botName, resolveAttachmentUrl = identity, onRetry, onDiscard, ratingCard = true, onRate, onVote }: MessageBubbleProps) {
   const custom = useWidgetStyles();
   const strings = useGiovChatStrings();
   const isVisitor = message.role === "visitor";
@@ -46,6 +54,7 @@ export function MessageBubble({ message, primaryColor, dark, botName, resolveAtt
   });
 
   return (
+    <>
     <View style={[s.wrapper, isVisitor ? s.right : s.left, isBot && s.assistantRow]}>
       {isBot && <GiovBotMark />}
       <View
@@ -78,6 +87,9 @@ export function MessageBubble({ message, primaryColor, dark, botName, resolveAtt
             accentColor={isVisitor ? (lightVisitor ? "rgba(0,0,0,0.35)" : "rgba(255,255,255,0.5)") : dark ? "rgba(255,255,255,0.3)" : "rgba(0,0,0,0.2)"}
             codeBackground={isVisitor ? (lightVisitor ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.18)") : dark ? "rgba(255,255,255,0.1)" : "rgba(0,0,0,0.06)"}
           />
+        ) : null}
+        {ratingCard && message.rating && !isVisitor ? (
+          <RatingCard block={message.rating} primaryColor={primaryColor} dark={dark} onRate={onRate} />
         ) : null}
         {!message.isStreaming && (
           <Text
@@ -117,5 +129,9 @@ export function MessageBubble({ message, primaryColor, dark, botName, resolveAtt
         </View>
       )}
     </View>
+    {onVote && canVoteOn(message) ? (
+      <AnswerFeedback messageId={message.id} value={message.feedback} dark={dark} primaryColor={primaryColor} onVote={onVote} />
+    ) : null}
+    </>
   );
 }

@@ -14,6 +14,17 @@ for (const extension of [".ts", ".tsx"]) {
   };
 }
 
+/**
+ * A list host that keeps its props (tests read `data` and friends). A test that wants the rows drawn
+ * sets `globalThis.RENDER_LIST_ROWS = true`; the rows then render as children, like a real list.
+ */
+function FlatList(props) {
+  const rows = globalThis.RENDER_LIST_ROWS
+    ? [props.ListHeaderComponent, ...(props.data ?? []).map((item, index) => React.createElement(React.Fragment, { key: props.keyExtractor ? props.keyExtractor(item, index) : index }, props.renderItem({ item, index }))), props.ListFooterComponent]
+    : [];
+  return React.createElement("FlatList", props, ...rows);
+}
+
 const appState = { currentState: "active", listeners: new Set() };
 /** What the SDK said to screen readers and the links it opened, in order. */
 const announcements = [];
@@ -25,7 +36,7 @@ Module._load = function (id, ...args) {
   if (id === "react-native") return {
     View: "View", Text: "Text", Image: "Image", TextInput: "TextInput", TouchableOpacity: "TouchableOpacity",
     ScrollView: "ScrollView", ActivityIndicator: "ActivityIndicator", Modal: "Modal",
-    KeyboardAvoidingView: "KeyboardAvoidingView", FlatList: "FlatList",
+    KeyboardAvoidingView: "KeyboardAvoidingView", FlatList,
     StyleSheet: { create: (styles) => styles, hairlineWidth: 1 },
     Platform: { OS: "ios" }, useColorScheme: () => "light",
     Linking: { openURL: async (url) => { opened.push(url); } },

@@ -4,7 +4,13 @@ export type {
   GiovChatSession,
   GiovChatSessionStorage,
   GiovChatConnectionStatus,
+  GiovAnswerFeedback,
+  GiovFeedbackValue,
   GiovMessage,
+  GiovRatingBlock,
+  GiovRatingRequest,
+  GiovRatingResult,
+  GiovRatingScore,
   GiovWidgetConfig,
   MessageHandler,
   RequestUserInfo,
@@ -26,6 +32,7 @@ export {
 export type {
   ChatClientOptions,
   GiovConversationHistory,
+  GiovConversationState,
   GiovPushOptions,
   GiovPushPlatform,
   GiovPushRegistration,
@@ -59,8 +66,18 @@ export type { GiovChatProps, GiovChatHandle } from "./GiovChat";
 export { useGiovChatUnreadCount } from "./unread";
 export { GIOVCHAT_STRINGS, resolveLocale, resolveStrings } from "./i18n";
 export type { GiovChatLocale, GiovChatStrings } from "./i18n";
+export { useGiovRating } from "./ratingStore";
+export type { GiovRatingController } from "./ratingStore";
+export { MAX_FEEDBACK_REASON, MAX_RATING_COMMENT, nextFeedback, parseRatingFrame, patchRating, pendingRatingRequest, ratingPhase, supersedeRatings } from "./rating";
+export type { GiovRatingFrame } from "./rating";
+export { RatingCard, AnswerFeedback } from "./components/RatingCard";
+export type { RatingCardProps, RateFn, VoteFn } from "./components/RatingCard";
 export { GiovChatError } from "./errors";
 export type { GiovChatErrorCode } from "./errors";
+export { GiovBranding } from "./components/Branding";
+export type { GiovBrandingProps } from "./components/Branding";
+export { FOOTER_MIN_CONTRAST } from "./brandingStyle";
+export type { GiovChatBrandingStyle } from "./brandingStyle";
 export type {
   GiovChatStyleOverrides,
   GiovChatTextStyle,

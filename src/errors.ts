@@ -4,7 +4,10 @@ export type GiovChatErrorCode =
   /** `401 invalid_user_hash`: the workspace requires a signed identity and `userHash` is wrong or missing. */
   | "identity_rejected"
   /** `429 rate_limited`: wait `retryAfterSeconds` before trying again. */
-  | "rate_limited";
+  | "rate_limited"
+  /** Ratings and answer feedback (docs/protocol, "Conversation ratings"). `unsupported`: the server has no such routes. */
+  | "unsupported" | "invalid_rating" | "invalid_feedback" | "request_not_found" | "message_not_found"
+  | "request_replaced" | "rating_closed" | "too_many_changes";
 
 export class GiovChatError extends Error {
   constructor(

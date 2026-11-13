@@ -1,4 +1,5 @@
 import type { TextStyle, ViewStyle } from "react-native";
+import type { GiovChatBrandingStyle } from "./brandingStyle";
 
 /** Typography and colors only; text sizing and layout remain SDK-controlled. */
 export type GiovChatTextStyle = Pick<TextStyle, "fontFamily" | "fontWeight" | "fontStyle"> & {
@@ -7,7 +8,7 @@ export type GiovChatTextStyle = Pick<TextStyle, "fontFamily" | "fontWeight" | "f
 
 export type GiovChatBackgroundStyle = { backgroundColor?: string };
 
-/** Plain objects only. No arbitrary React Native styles or branding overrides. */
+/** Plain objects only. No arbitrary React Native styles. */
 export interface GiovChatStyleOverrides {
   /** Default font family for all customizable text. Load the font in your app. */
   fontFamily?: string;
@@ -28,6 +29,11 @@ export interface GiovChatStyleOverrides {
   label?: GiovChatTextStyle;
   hint?: GiovChatTextStyle;
   errorText?: GiovChatTextStyle;
+  /**
+   * The "Powered by GiovChat" footer: font family, text colour, link colour and background. It follows
+   * your app, but stays on (only the plan removes it) and keeps 4.5:1 contrast. Layout, size and text are fixed.
+   */
+  branding?: GiovChatBrandingStyle;
 }
 
 const backgroundSlots = [
@@ -39,7 +45,7 @@ const textSlots = [
 ] as const;
 
 export type ResolvedWidgetStyles = Record<(typeof backgroundSlots)[number], ViewStyle> &
-  Record<(typeof textSlots)[number], TextStyle>;
+  Record<(typeof textSlots)[number], TextStyle> & { branding: GiovChatBrandingStyle };
 
 function record(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value)
@@ -81,5 +87,12 @@ export function resolveStyleOverrides(value: unknown): ResolvedWidgetStyles {
     }
     result[slot] = style;
   }
+  const footer = record(input.branding);
+  const branding: GiovChatBrandingStyle = {};
+  if (nonEmptyString(input.fontFamily)) branding.fontFamily = input.fontFamily;
+  for (const key of ["fontFamily", "color", "brandColor", "backgroundColor"] as const) {
+    if (nonEmptyString(footer[key])) branding[key] = footer[key] as string;
+  }
+  result.branding = branding;
   return result;
 }

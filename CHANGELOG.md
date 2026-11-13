@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-13
+
+### Added
+
+- **Footer follows your style:** `styleOverrides.branding` (`fontFamily`, `color`, `brandColor`, `backgroundColor`) and the top-level `fontFamily` now apply to the "Powered by GiovChat" footer. It stays on (only the plan's `showBranding: false` removes it); its layout, size and text stay fixed. Colours must be opaque hex/`rgb()` values with at least 4.5:1 contrast against the footer background; transparent, named or low-contrast colours fall back to the default for that property, with a warning in development.
+- **`<GiovBranding />`:** a drop-in footer for custom UIs built on `ChatClient`. It reads `showBranding` (prop, or fetched from `tenantKey`) and the same style overrides. Starter and Pro workspaces are asked to show it.
+- **Immediate close and reopen:** the `conversation_state` socket frame's `status` (`open` or `closed`, sent on close and reopen) switches the chat to the read-only view with **Start a new conversation**, or back to the normal composer, without waiting for the next history catch-up. Older servers send no `status`: the history's still decides. `ChatClient.onConversationState` exposes the frame. A `rating` frame without `comment` clears the answer's comment.
+- README: complete style-override reference and a "Build your own UI" section.
+- **Conversation ratings:** the chat draws the rating card ("How did we do?") from the team, GiovBot or the workspace's close-time setting: five faces with accessibility labels, an optional comment (1,000 characters), Send, then Thanks with the chosen face. The visitor can change the answer until the server's `closesAt`; the card is read-only after it, hidden when replaced (by the `rating` socket frame with `state: "replaced"` or by a newer card), and patched live when the answer changes on another device. Server refusals (`rating_closed`, `request_replaced`, `too_many_changes`, `rate_limited`) are handled in the card.
+- **Answer feedback:** thumbs up/down under each finished GiovBot answer (not under its rating request), with an optional reason after a thumbs-down; history rows restore the visitor's vote.
+- **Public API:** `GiovChatHandle.submitRating`, `submitAnswerFeedback`, `getRatingRequest`, `showRating`; the `useGiovRating()` hook (`request`, `supported`, `submit`, `submitFeedback`, `show`); props `ratingCard`, `answerFeedback`, `onRatingRequested`, `onRatingSubmitted`, `onAnswerFeedback`; `ChatClient.submitRating`, `submitAnswerFeedback`, `onRating`; new `GiovChatError` codes `unsupported`, `invalid_rating`, `invalid_feedback`, `request_not_found`, `message_not_found`, `request_replaced`, `rating_closed`, `too_many_changes`.
+- **Strings:** the rating strings in English, French, Spanish, Portuguese and German.
+- **Closed conversations:** when the team closes a conversation (history says `closed`, or resume answers 409 and its history can still be read) it stays on screen read-only: the history is visible, a rating card stays answerable until `closesAt` (including an "ask on close" card that arrives after the close), and the composer is replaced by a **Start a new conversation** button (five languages, string `startNewConversation`). Starting a new one clears the closed conversation; the next message creates the new one. `useChatSession` exposes `closed` and `startNew`. If the server refuses the history of a closed conversation, it is forgotten as before. A close is noticed at the next history catch-up (no live close frame exists in the protocol yet).
+- Against an older server (404 on the new routes) the thumbs are hidden; unknown blocks and frames are ignored. No native module is needed (Expo Go included).
+
 ## [0.2.0]
 
 First public release, published as **`@giovchat/react-native`** (pre-release builds were named `@fegig/giovchat-rn`; replace that name in your imports and dependencies). Parity with the GiovChat web widget, following the Giov visitor protocol v1 (https://giovchat.app/docs). MIT licensed.

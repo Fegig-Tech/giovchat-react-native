@@ -42,6 +42,9 @@ import {
 } from "./attachments";
 import type { GiovPushOptions, GiovPushPlatform, GiovPushRegistration } from "./client";
 import { forgetUnreadCount, publishUnreadCount } from "./unread";
+import { RatingCard } from "./components/RatingCard";
+import { forgetRating, publishRating } from "./ratingStore";
+import type { GiovAnswerFeedback, GiovFeedbackValue, GiovRatingRequest, GiovRatingResult } from "./types";
 
 // ─── Public prop types ─────────────────────────────────────────────────────
 
@@ -125,9 +128,39 @@ export interface GiovChatProps {
   sessionStorage?: GiovChatSessionStorage;
   onError?: (error: GiovChatError) => void;
   onConnectionStatusChange?: (status: GiovChatConnectionStatus) => void;
+
+  /**
+   * Draw the conversation rating card ("How did we do?") in the chat. Turn it off to build your own with
+   * `useGiovRating()` or the handle (`submitRating`, `showRating`).
+   * @default true
+   */
+  ratingCard?: boolean;
+  /**
+   * Thumbs under GiovBot answers (hidden on servers without them).
+   * @default true
+   */
+  answerFeedback?: boolean;
+  /** The team or GiovBot asked the visitor to rate the conversation (once per card, live or from history). */
+  onRatingRequested?: (request: GiovRatingRequest) => void;
+  /** The visitor's rating was stored. */
+  onRatingSubmitted?: (result: GiovRatingResult) => void;
+  /** The visitor's vote on a GiovBot answer was stored. */
+  onAnswerFeedback?: (feedback: GiovAnswerFeedback) => void;
 }
 
 export interface GiovChatHandle {
+  /**
+   * Rates the conversation (`requestId` defaults to the open card). Rejects with a `GiovChatError`
+   * (`rating_closed`, `request_replaced`, `too_many_changes`, `invalid_rating`, `rate_limited` with
+   * `retryAfterSeconds`, `unsupported` on an older server).
+   */
+  submitRating(score: number, options?: { comment?: string; requestId?: string }): Promise<GiovRatingResult>;
+  /** Thumbs up or down (with an optional reason for down) on a GiovBot answer; `none` takes the vote back. */
+  submitAnswerFeedback(messageId: string, value: GiovFeedbackValue, options?: { reason?: string }): Promise<void>;
+  /** The rating card the visitor can answer or change now, or null. */
+  getRatingRequest(): GiovRatingRequest | null;
+  /** Opens the built-in rating sheet for the open card, over the chat or on its own. False when there is no card. */
+  showRating(): boolean;
   /** Clears this identity's stored session and starts fresh if the chat is visible. */
   reset(): Promise<void>;
   /**
@@ -198,6 +231,11 @@ const GiovChatInstance = React.forwardRef<GiovChatHandle, GiovChatProps>(functio
   sessionStorage,
   onError,
   onConnectionStatusChange,
+  ratingCard = true,
+  answerFeedback = true,
+  onRatingRequested,
+  onRatingSubmitted,
+  onAnswerFeedback,
 }: GiovChatProps, ref) {
   const systemScheme = useColorScheme();
   const custom = useMemo(() => resolveStyleOverrides(styleOverrides), [styleOverrides]);
@@ -207,18 +245,37 @@ const GiovChatInstance = React.forwardRef<GiovChatHandle, GiovChatProps>(functio
   const chat = useChatSession({
     tenantKey, baseUrl, visible, contact, scope, sessionKey, sessionStorage, keepConnected,
     onError, onConnectionStatusChange, onConversationStart, onUnreadCountChange,
+    onRatingRequested, onRatingSubmitted, onAnswerFeedback,
   });
   const { phase, config, messages, agentTyping, agentTypingIsBot, error, sending, uploads, requiredFields, retry, reset, submitContact, send } = chat;
   const [input, setInput] = useState("");
   const [files, setFiles] = useState<GiovChatPickedFile[]>([]);
   const [fileProblem, setFileProblem] = useState<string | null>(null);
+  const [sheetOpen, setSheetOpen] = useState(false);
   const listRef = useRef<FlatList<GiovMessage>>(null);
   const unreadOwner = useRef(Symbol("giovchat-unread"));
+  // The calls below read the latest state through a ref, so the handle and the hook entry stay stable.
+  const live = useRef(chat);
+  live.current = chat;
+  const ratingCalls = useMemo(() => ({
+    submit: (score: number, options?: { comment?: string; requestId?: string }) => live.current.submitRating(score, options),
+    submitFeedback: (messageId: string, value: GiovFeedbackValue, options?: { reason?: string }) => live.current.submitAnswerFeedback(messageId, value, options),
+    show: () => { if (!live.current.ratingRequest) return false; setSheetOpen(true); return true; },
+  }), []);
+  const ratingOwner = useRef(Symbol("giovchat-rating"));
+  useEffect(() => {
+    publishRating(ratingOwner.current, tenantKey, { request: chat.ratingRequest, supported: chat.ratingsSupported, ...ratingCalls });
+  }, [tenantKey, chat.ratingRequest, chat.ratingsSupported, ratingCalls]);
+  useEffect(() => () => forgetRating(ratingOwner.current), []);
   useImperativeHandle(ref, () => ({
+    submitRating: ratingCalls.submit,
+    submitAnswerFeedback: ratingCalls.submitFeedback,
+    getRatingRequest: () => live.current.ratingRequest,
+    showRating: ratingCalls.show,
     reset: async () => { setInput(""); setFiles([]); await reset(); },
     registerPushToken: (token, platform, options) => chat.registerPushToken(token, platform, { ...(locale ? { locale } : {}), ...options }),
     unregisterPushToken: chat.unregisterPushToken,
-  }), [reset, chat.registerPushToken, chat.unregisterPushToken, locale]);
+  }), [reset, chat.registerPushToken, chat.unregisterPushToken, locale, ratingCalls]);
   useEffect(() => {
     const timer = setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 80);
     return () => clearTimeout(timer);
@@ -242,7 +299,7 @@ const GiovChatInstance = React.forwardRef<GiovChatHandle, GiovChatProps>(functio
   const handleClose = useCallback(() => onClose?.(), [onClose]);
   const policy = config?.attachments ?? DEFAULT_ATTACHMENT_POLICY;
   // Uploads need a conversation: the first message starts it, then files can follow.
-  const canAttach = !!attachmentPicker && chat.hasConversation && policy.enabled && policy.allowedTypes.length > 0;
+  const canAttach = !!attachmentPicker && chat.hasConversation && !chat.closed && policy.enabled && policy.allowedTypes.length > 0;
   const composing = phase === "ready" || phase === "connecting" || phase === "active";
   const canSend = composing && !sending && (!!input.trim() || files.length > 0);
   const handleSend = async () => {
@@ -265,6 +322,14 @@ const GiovChatInstance = React.forwardRef<GiovChatHandle, GiovChatProps>(functio
       if (problems.length) setFileProblem(problems.map((problem) => problemText(problem, strings)).join(" "));
     } catch { /* The picker was dismissed or failed; nothing changes. */ }
   };
+  const onRateCard = useCallback(async (requestId: string, score: number, comment: string) => {
+    await live.current.submitRating(score, { requestId, comment });
+  }, []);
+  const onVote = useCallback((messageId: string, value: GiovFeedbackValue, reason?: string) =>
+    live.current.submitAnswerFeedback(messageId, value, { reason }), []);
+  const sheetMessage = sheetOpen && chat.ratingRequest ? messages.find((message) => message.id === chat.ratingRequest?.messageId) : undefined;
+  // The sheet closes by itself once there is no card to show (answered cards stay until dismissed).
+  useEffect(() => { if (sheetOpen && !chat.ratingRequest) setSheetOpen(false); }, [sheetOpen, chat.ratingRequest]);
   const identity = config ? headerIdentity(config, chat.currentAgentName, chat.currentAgentAvatar) : null;
   const subtitle = phase === "active" || phase === "ready"
     ? identity?.kind === "person" ? strings.statusPerson : identity?.kind === "bot" ? strings.statusBot : strings.statusTeam
@@ -352,6 +417,9 @@ const GiovChatInstance = React.forwardRef<GiovChatHandle, GiovChatProps>(functio
                   resolveAttachmentUrl={chat.attachmentUrl}
                   onRetry={(message) => message.clientMessageId && chat.retryMessage(message.clientMessageId)}
                   onDiscard={(message) => message.clientMessageId && chat.discardMessage(message.clientMessageId)}
+                  ratingCard={ratingCard}
+                  onRate={chat.ratingsSupported ? onRateCard : undefined}
+                  onVote={answerFeedback && chat.ratingsSupported ? onVote : undefined}
                 />
               )}
             />
@@ -384,6 +452,20 @@ const GiovChatInstance = React.forwardRef<GiovChatHandle, GiovChatProps>(functio
               </View>
             )}
 
+            {chat.closed ? (
+              <View style={[styles.closedBar, { borderTopColor: isDark ? "#1e1e1e" : "#ebebeb", backgroundColor: bgColor }, custom.composer]}>
+                <Text style={[styles.hint, { color: isDark ? "#aaa" : "#555" }, custom.hint]}>{strings.conversationEnded}</Text>
+                <TouchableOpacity
+                  testID="giov-new-conversation"
+                  style={[styles.retryBtn, { backgroundColor: primaryColor }, custom.button]}
+                  onPress={() => { setInput(""); setFiles([]); void chat.startNew(); }}
+                  accessibilityRole="button"
+                  accessibilityLabel={strings.startNewConversation}
+                >
+                  <Text style={[styles.retryBtnText, { color: buttonInk }, custom.buttonText]}>{strings.startNewConversation}</Text>
+                </TouchableOpacity>
+              </View>
+            ) : (
             <View
               style={[
                 styles.composerRow,
@@ -440,6 +522,7 @@ const GiovChatInstance = React.forwardRef<GiovChatHandle, GiovChatProps>(functio
                 <Text style={[styles.sendIcon, { color: buttonInk }, custom.buttonText]}>↑</Text>
               </TouchableOpacity>
             </View>
+            )}
           </KeyboardAvoidingView>
         )}
         <Branding showBranding={config?.showBranding} />
@@ -448,20 +531,42 @@ const GiovChatInstance = React.forwardRef<GiovChatHandle, GiovChatProps>(functio
     </GiovChatStringsContext.Provider>
   );
 
+  // The rating sheet is its own Modal beside the chat, so it opens even while the chat is hidden.
+  const sheet = sheetMessage?.rating ? (
+    <Modal visible transparent animationType="slide" onRequestClose={() => setSheetOpen(false)}>
+      <GiovChatStringsContext.Provider value={strings}>
+        <View style={styles.sheetScrim}>
+          <View testID="giov-rating-sheet" accessibilityViewIsModal style={[styles.sheet, { backgroundColor: bgColor }]}>
+            <View style={styles.sheetHeader}>
+              <Text accessibilityRole="header" style={[styles.sheetTitle, { color: isDark ? "#f0f0f0" : "#111" }]}>{strings.rateTitle}</Text>
+              <TouchableOpacity testID="giov-rating-sheet-close" accessibilityRole="button" accessibilityLabel={strings.closeRating} onPress={() => setSheetOpen(false)} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+                <Text style={{ color: isDark ? "#aaa" : "#666", fontSize: 18 }}>✕</Text>
+              </TouchableOpacity>
+            </View>
+            <RatingCard block={sheetMessage.rating} primaryColor={primaryColor} dark={isDark} onRate={chat.ratingsSupported ? onRateCard : undefined} testIDPrefix="giov-sheet-rating" />
+          </View>
+        </View>
+      </GiovChatStringsContext.Provider>
+    </Modal>
+  ) : null;
+
   if (mode === "modal") {
     return (
-      <Modal
-        visible={visible}
-        animationType="slide"
-        presentationStyle="pageSheet"
-        onRequestClose={handleClose}
-      >
-        {chatContent}
-      </Modal>
+      <>
+        <Modal
+          visible={visible}
+          animationType="slide"
+          presentationStyle="pageSheet"
+          onRequestClose={handleClose}
+        >
+          {chatContent}
+        </Modal>
+        {sheet}
+      </>
     );
   }
 
-  return visible ? chatContent : null;
+  return <>{visible ? chatContent : null}{sheet}</>;
 });
 
 const styles = StyleSheet.create({
@@ -526,5 +631,10 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   sendBtnOff: { opacity: 0.35 },
+  closedBar: { alignItems: "center", gap: 10, padding: 14, borderTopWidth: StyleSheet.hairlineWidth },
+  sheetScrim: { flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.4)" },
+  sheet: { borderTopLeftRadius: 18, borderTopRightRadius: 18, padding: 20, paddingBottom: 32, gap: 8 },
+  sheetHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  sheetTitle: { fontSize: 16, fontWeight: "700" },
   sendIcon: { color: "#fff", fontSize: 18, fontWeight: "700", lineHeight: 22 },
 });

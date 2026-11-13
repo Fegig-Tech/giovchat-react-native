@@ -61,6 +61,29 @@ export interface GiovChatStrings {
   phone: string;
   required: (label: string) => string;
   startChat: string;
+  /** Conversation ratings (the card, the thumbs under GiovBot answers): visible text and screen-reader labels. */
+  rateTitle: string;
+  yourRating: string;
+  /** The five faces, from 1 (Very bad) to 5 (Great). */
+  ratingFace: (score: number) => string;
+  ratingComment: string;
+  ratingSend: string;
+  ratingThanks: string;
+  ratingChange: string;
+  ratingCancel: string;
+  ratingClosed: string;
+  ratingFailed: string;
+  ratingTooMany: string;
+  ratingWait: (seconds: number) => string;
+  answerGroup: string;
+  answerGood: string;
+  answerBad: string;
+  answerReason: string;
+  answerSkip: string;
+  answerFailed: string;
+  closeRating: string;
+  /** Replaces the composer once the team closed the conversation. */
+  startNewConversation: string;
 }
 
 export type GiovChatLocale = "en" | "fr" | "es" | "pt" | "de";
@@ -114,6 +137,26 @@ const en: GiovChatStrings = {
   phone: "Phone",
   required: (label) => `${label} *`,
   startChat: "Start chat",
+  rateTitle: "Rate this conversation",
+  yourRating: "Your rating",
+  ratingFace: (score) => ["Very bad", "Bad", "Okay", "Good", "Great"][score - 1] ?? String(score),
+  ratingComment: "Add a comment (optional)",
+  ratingSend: "Send",
+  ratingThanks: "Thanks",
+  ratingChange: "Change",
+  ratingCancel: "Cancel",
+  ratingClosed: "This rating request has closed.",
+  ratingFailed: "Couldn't send. Please try again.",
+  ratingTooMany: "You have changed this rating too many times.",
+  ratingWait: (seconds) => `Too many requests. Please wait ${seconds} s and try again.`,
+  answerGroup: "Rate this answer",
+  answerGood: "Good answer",
+  answerBad: "Bad answer",
+  answerReason: "What went wrong? (optional)",
+  answerSkip: "Skip",
+  answerFailed: "Couldn't save",
+  closeRating: "Close",
+  startNewConversation: "Start a new conversation",
 };
 
 const fr: GiovChatStrings = {
@@ -165,6 +208,26 @@ const fr: GiovChatStrings = {
   phone: "Téléphone",
   required: (label) => `${label} *`,
   startChat: "Démarrer le chat",
+  rateTitle: "Évaluer cette conversation",
+  yourRating: "Votre note",
+  ratingFace: (score) => ["Très mauvais", "Mauvais", "Moyen", "Bon", "Excellent"][score - 1] ?? String(score),
+  ratingComment: "Ajouter un commentaire (facultatif)",
+  ratingSend: "Envoyer",
+  ratingThanks: "Merci",
+  ratingChange: "Modifier",
+  ratingCancel: "Annuler",
+  ratingClosed: "Cette demande d'évaluation est terminée.",
+  ratingFailed: "Envoi impossible. Réessayez.",
+  ratingTooMany: "Vous avez trop souvent modifié cette note.",
+  ratingWait: (seconds) => `Trop de demandes. Patientez ${seconds} s puis réessayez.`,
+  answerGroup: "Évaluer cette réponse",
+  answerGood: "Bonne réponse",
+  answerBad: "Mauvaise réponse",
+  answerReason: "Qu'est-ce qui n'allait pas ? (facultatif)",
+  answerSkip: "Passer",
+  answerFailed: "Enregistrement impossible",
+  closeRating: "Fermer",
+  startNewConversation: "Démarrer une nouvelle conversation",
 };
 
 const es: GiovChatStrings = {
@@ -216,6 +279,26 @@ const es: GiovChatStrings = {
   phone: "Teléfono",
   required: (label) => `${label} *`,
   startChat: "Iniciar chat",
+  rateTitle: "Valora esta conversación",
+  yourRating: "Tu valoración",
+  ratingFace: (score) => ["Muy mala", "Mala", "Regular", "Buena", "Excelente"][score - 1] ?? String(score),
+  ratingComment: "Añade un comentario (opcional)",
+  ratingSend: "Enviar",
+  ratingThanks: "Gracias",
+  ratingChange: "Cambiar",
+  ratingCancel: "Cancelar",
+  ratingClosed: "Esta solicitud de valoración ha terminado.",
+  ratingFailed: "No se pudo enviar. Inténtalo de nuevo.",
+  ratingTooMany: "Has cambiado esta valoración demasiadas veces.",
+  ratingWait: (seconds) => `Demasiadas solicitudes. Espera ${seconds} s e inténtalo de nuevo.`,
+  answerGroup: "Valora esta respuesta",
+  answerGood: "Buena respuesta",
+  answerBad: "Mala respuesta",
+  answerReason: "¿Qué salió mal? (opcional)",
+  answerSkip: "Omitir",
+  answerFailed: "No se pudo guardar",
+  closeRating: "Cerrar",
+  startNewConversation: "Iniciar una conversación nueva",
 };
 
 const pt: GiovChatStrings = {
@@ -267,6 +350,26 @@ const pt: GiovChatStrings = {
   phone: "Telefone",
   required: (label) => `${label} *`,
   startChat: "Iniciar chat",
+  rateTitle: "Avalie esta conversa",
+  yourRating: "Sua avaliação",
+  ratingFace: (score) => ["Muito ruim", "Ruim", "Regular", "Boa", "Ótima"][score - 1] ?? String(score),
+  ratingComment: "Adicione um comentário (opcional)",
+  ratingSend: "Enviar",
+  ratingThanks: "Obrigado",
+  ratingChange: "Alterar",
+  ratingCancel: "Cancelar",
+  ratingClosed: "Este pedido de avaliação foi encerrado.",
+  ratingFailed: "Não foi possível enviar. Tente novamente.",
+  ratingTooMany: "Você alterou esta avaliação vezes demais.",
+  ratingWait: (seconds) => `Muitas solicitações. Aguarde ${seconds} s e tente novamente.`,
+  answerGroup: "Avalie esta resposta",
+  answerGood: "Boa resposta",
+  answerBad: "Resposta ruim",
+  answerReason: "O que deu errado? (opcional)",
+  answerSkip: "Pular",
+  answerFailed: "Não foi possível salvar",
+  closeRating: "Fechar",
+  startNewConversation: "Iniciar uma nova conversa",
 };
 
 const de: GiovChatStrings = {
@@ -318,6 +421,26 @@ const de: GiovChatStrings = {
   phone: "Telefon",
   required: (label) => `${label} *`,
   startChat: "Chat starten",
+  rateTitle: "Bewerte diese Unterhaltung",
+  yourRating: "Deine Bewertung",
+  ratingFace: (score) => ["Sehr schlecht", "Schlecht", "Okay", "Gut", "Sehr gut"][score - 1] ?? String(score),
+  ratingComment: "Kommentar hinzufügen (optional)",
+  ratingSend: "Senden",
+  ratingThanks: "Danke",
+  ratingChange: "Ändern",
+  ratingCancel: "Abbrechen",
+  ratingClosed: "Diese Bewertungsanfrage ist beendet.",
+  ratingFailed: "Senden fehlgeschlagen. Bitte versuche es erneut.",
+  ratingTooMany: "Du hast diese Bewertung zu oft geändert.",
+  ratingWait: (seconds) => `Zu viele Anfragen. Warte ${seconds} s und versuche es erneut.`,
+  answerGroup: "Bewerte diese Antwort",
+  answerGood: "Gute Antwort",
+  answerBad: "Schlechte Antwort",
+  answerReason: "Was ist schiefgelaufen? (optional)",
+  answerSkip: "Überspringen",
+  answerFailed: "Speichern fehlgeschlagen",
+  closeRating: "Schließen",
+  startNewConversation: "Neue Unterhaltung starten",
 };
 
 export const GIOVCHAT_STRINGS: Readonly<Record<GiovChatLocale, GiovChatStrings>> = { en, fr, es, pt, de };

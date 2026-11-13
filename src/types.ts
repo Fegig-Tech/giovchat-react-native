@@ -110,6 +110,57 @@ export interface GiovMessage {
   clientMessageId?: string;
   /** Local only: a GiovBot reply still being written. */
   isStreaming?: boolean;
+  /** The conversation rating card this message carries (team or GiovBot "How did we do?" request). */
+  rating?: GiovRatingBlock;
+  /** The visitor's own thumb on this GiovBot answer. */
+  feedback?: "up" | "down";
+}
+
+/** A score from 1 (Very bad) to 5 (Great). */
+export type GiovRatingScore = 1 | 2 | 3 | 4 | 5;
+
+/** The `rating` block of a message (docs/protocol, "Conversation ratings"). */
+export interface GiovRatingBlock {
+  requestId: string;
+  /** When the card stops accepting answers or changes (epoch ms; the server decides). */
+  closesAt: number;
+  /** A hosted rating page, when the API sent one. The SDK always answers with the visitor token instead. */
+  url?: string;
+  score?: GiovRatingScore;
+  comment?: string;
+  /** `"replaced"`: a newer card took its place; draw nothing. */
+  state?: "replaced";
+}
+
+/** The rating card the visitor can answer or change right now (see `useGiovRating`). */
+export interface GiovRatingRequest {
+  requestId: string;
+  /** The message that carries the card. */
+  messageId: string;
+  closesAt: number;
+  url?: string;
+  /** True once the visitor has answered (the answer can still change until `closesAt`). */
+  answered: boolean;
+  score?: GiovRatingScore;
+  comment?: string;
+}
+
+/** The server's answer to a rating. */
+export interface GiovRatingResult {
+  requestId: string;
+  score: GiovRatingScore;
+  comment?: string;
+  closesAt: number;
+  ratedAt?: number;
+}
+
+/** The visitor's vote on a GiovBot answer. */
+export type GiovFeedbackValue = "up" | "down" | "none";
+
+export interface GiovAnswerFeedback {
+  messageId: string;
+  value: GiovFeedbackValue;
+  reason?: string;
 }
 
 /** Callback invoked for every incoming message. */

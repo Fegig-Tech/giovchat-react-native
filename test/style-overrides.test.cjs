@@ -41,6 +41,7 @@ const { act, create } = require("react-test-renderer");
 const { resolveStyleOverrides } = require("../src/styleOverrides.ts");
 const { WidgetStylesContext } = require("../src/components/WidgetStyles.tsx");
 const { Branding } = require("../src/components/Branding.tsx");
+const { resolveFooterStyle } = require("../src/brandingStyle.ts");
 const { Header } = require("../src/components/Header.tsx");
 const { MessageBubble } = require("../src/components/MessageBubble.tsx");
 const { GreetingBubble } = require("../src/components/GreetingBubble.tsx");
@@ -73,7 +74,7 @@ test("only allowed keys survive untyped overrides; fonts inherit with slot prece
   assert.deepEqual(result.agentText, { fontFamily: "MessageFont", color: "#fafafa", fontWeight: "600" });
   assert.deepEqual(result.input, { fontFamily: "AppFont", color: "#111", fontStyle: "italic", backgroundColor: "#eee" });
   assert.deepEqual(result.headerTitle, { fontFamily: "AppFont" });
-  assert.equal(result.branding, undefined);
+  assert.deepEqual(result.branding, { fontFamily: "AppFont" });
   assert.equal(result.showBranding, undefined);
   assert.equal(source.agentText.fontSize, 0);
 });
@@ -136,22 +137,103 @@ test("form styles preserve layout and disabled behavior", async () => {
   await dispose(form);
 });
 
-test("branding defaults on and ignores every customization", async () => {
+test("branding follows the app's font and colours, stays on, and only showBranding=false removes it", async () => {
   for (const value of [undefined, true, null, 0, "false", false]) {
     const brand = await render(React.createElement(Branding, { showBranding: value }), {
-      fontFamily: "InvisibleFont", container: { backgroundColor: "transparent" },
-      buttonText: { color: "transparent" }, branding: { opacity: 0 },
+      fontFamily: "AppFont", container: { backgroundColor: "transparent" },
+      buttonText: { color: "transparent" }, branding: { opacity: 0, display: "none", color: "#111827",
+        brandColor: "#1d4ed8", backgroundColor: "#f1f5f9", fontSize: 1 },
     });
     if (value === false) assert.equal(brand.toJSON(), null);
     else {
-      assert.equal(flatten(brand.root.findByType("TouchableOpacity").props.style).backgroundColor, "#fff");
-      for (const node of brand.root.findAllByType("Text")) {
-        assert.equal(flatten(node.props.style).fontFamily, undefined);
-        assert.notEqual(flatten(node.props.style).color, "transparent");
-      }
+      assert.equal(flatten(brand.root.findByType("TouchableOpacity").props.style).backgroundColor, "#f1f5f9");
+      const [outer, inner] = brand.root.findAllByType("Text");
+      assert.equal(flatten(outer.props.style).fontFamily, "AppFont");
+      assert.equal(flatten(outer.props.style).color, "#111827");
+      assert.equal(flatten(outer.props.style).fontSize, 12);
+      assert.equal(flatten(inner.props.style).color, "#1d4ed8");
+      assert.equal(flatten(brand.root.findByType("TouchableOpacity").props.style).opacity, undefined);
     }
     await dispose(brand);
   }
+});
+
+test("branding colours below 4.5:1, transparent or unreadable fall back to the SDK defaults", async () => {
+  const warnings = [];
+  const style = (branding) => {
+    const r = resolveFooterStyle(branding, (m) => warnings.push(m));
+    return r;
+  };
+  // Default on white: ink and brand pass.
+  assert.deepEqual(style(undefined), { color: "#52525b", brandColor: "#7c3aed", backgroundColor: "#ffffff", customBackground: false });
+  assert.equal(warnings.length, 0);
+  // Low contrast text and brand colour (light grey on white).
+  let r = style({ color: "#cccccc", brandColor: "#eeeeee" });
+  assert.equal(r.color, "#52525b");
+  assert.equal(r.brandColor, "#7c3aed");
+  assert.equal(warnings.length, 2);
+  // Exactly AA passes; just under fails.
+  assert.equal(style({ color: "#767676" }).color, "#767676");
+  assert.equal(style({ color: "#777777" }).color, "#52525b");
+  // Alpha 0 and any alpha < 1 are ignored, including for the background.
+  for (const value of ["transparent", "rgba(0,0,0,0)", "#00000000", "#0000", "rgb(0 0 0 / 0)", "rgba(0, 0, 0, 0.5)", "#000000cc", "rgb(0 0 0 / 50%)"]) {
+    assert.equal(style({ color: value }).color, "#52525b", value);
+    const background = style({ backgroundColor: value });
+    assert.equal(background.backgroundColor, "#ffffff", value);
+    assert.equal(background.customBackground, false);
+  }
+  assert.equal(style({ color: "#000000ff" }).color, "#000000ff");
+  assert.equal(style({ color: "rgba(0,0,0,1)" }).color, "rgba(0,0,0,1)");
+  // Named colours cannot be checked, so they are ignored.
+  assert.equal(style({ color: "black" }).color, "#52525b");
+  // Contrast is against the app's background: a dark one rejects the default ink and uses white.
+  r = style({ backgroundColor: "#0f172a" });
+  assert.equal(r.backgroundColor, "#0f172a");
+  assert.equal(r.customBackground, true);
+  assert.equal(r.color, "#fff");
+  assert.equal(r.brandColor, "#fff");
+  r = style({ backgroundColor: "#0f172a", color: "#e2e8f0", brandColor: "#a5b4fc" });
+  assert.deepEqual([r.color, r.brandColor], ["#e2e8f0", "#a5b4fc"]);
+  // The font passes through, the top-level one included.
+  assert.equal(style({ fontFamily: "Brand" }).fontFamily, "Brand");
+  assert.equal(resolveStyleOverrides({ fontFamily: "AppFont" }).branding.fontFamily, "AppFont");
+  assert.equal(resolveStyleOverrides({ fontFamily: "AppFont", branding: { fontFamily: "Own" } }).branding.fontFamily, "Own");
+  // Junk in the slot is dropped.
+  assert.deepEqual(resolveStyleOverrides({ branding: { color: 5, display: "none", fontSize: 40, backgroundColor: " " } }).branding, {});
+});
+
+test("GiovBranding renders from showBranding or the workspace config and omits when the plan removed it", async () => {
+  const { GiovBranding } = require("../src/components/Branding.tsx");
+  const originalFetch = globalThis.fetch;
+  const text = async (props) => {
+    const r = await new Promise(async (done) => {
+      let renderer;
+      await act(async () => { renderer = create(React.createElement(GiovBranding, props)); });
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
+      done(renderer);
+    });
+    const shown = r.root.findAllByProps({ accessibilityLabel: "Powered by GiovChat" }).length;
+    const bg = shown ? flatten(r.root.findByType("TouchableOpacity").props.style).backgroundColor : null;
+    await dispose(r);
+    return { shown, bg };
+  };
+  try {
+    assert.deepEqual(await text({ showBranding: true }), { shown: 1, bg: "#ffffff" });
+    assert.equal((await text({ showBranding: false })).shown, 0);
+    assert.equal((await text({})).shown, 1);
+    assert.equal((await text({ showBranding: true, styleOverrides: { branding: { backgroundColor: "#0f172a" } } })).bg, "#0f172a");
+    const config = (showBranding) => async () => ({ ok: true, json: async () => ({ title: "S", theme: "light", primaryColor: "#7c3aed", greetingText: "Hi", showBranding }) });
+    globalThis.fetch = config(false);
+    assert.equal((await text({ tenantKey: "t" })).shown, 0);
+    globalThis.fetch = config(true);
+    assert.equal((await text({ tenantKey: "t" })).shown, 1);
+    globalThis.fetch = config(undefined);
+    assert.equal((await text({ tenantKey: "t" })).shown, 1);
+    globalThis.fetch = async () => { throw new Error("offline"); };
+    assert.equal((await text({ tenantKey: "t" })).shown, 1);
+    globalThis.fetch = config(false);
+    assert.equal((await text({ showBranding: true, tenantKey: "t" })).shown, 1);
+  } finally { globalThis.fetch = originalFetch; }
 });
 
 test("widget uses server branding policy in modal and fullscreen modes", async () => {

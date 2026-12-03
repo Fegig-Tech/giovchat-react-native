@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-03
+
+### Added
+
+- **NPS survey card:** the `nps` message block ("How likely are you to recommend us?", sent after a conversation is closed) is drawn as a card with the scale 0 to 10 and an optional comment (1,000 characters), answered with `POST /conversations/{id}/nps`. The answer shows at once and is rolled back with a message when it fails; the card then shows "Thanks · n/10" and can be changed for 24 hours after the first answer; it is read-only past `closesAt` (7 days to answer) or when the server answers `nps_closed` or `request_not_found`. The scale is a radio group with accessible labels ("7 out of 10"), in the five shipped languages. `ratingCard={false}` also turns it off. New `NpsCard`, `ChatClient.submitNps`, `GiovChatError` codes `invalid_nps` and `nps_closed`, strings `npsScale`, `npsLow`, `npsHigh`, `npsClosed`, `npsScore`, `npsThanks`.
+- **Built-in attachment picker:** with no `attachmentPicker`, the chat now uses `expo-image-picker` and `expo-document-picker` (or `@react-native-documents/picker`) when the app has them. They are optional and not bundled; without them the attach button stays hidden as before. `attachmentPicker={null}` turns attachments off.
+- **Message-length warning:** a message over 2,000 characters now shows "Message is too long. Keep it under 2000 characters." under the composer (announced to screen readers, in the five shipped languages) and Send waits until it fits. Exported `isOverLimit`, `createBuiltInPicker` and `pickerKinds`. New strings `messageTooLong` and `cancel`.
+
+### Changed
+
+- Source-compatible: `GiovChatAttachmentPicker` gains two optional methods, `serves` and `release`; `ErrorCode` (`GiovChatError.code`) gains `invalid_nps` and `nps_closed` (an exhaustive `switch` over the codes needs two more cases); `GiovMessage` gains `nps`.
+- A long paste is no longer cut to 2,000 characters; it is kept whole and flagged instead (`clampMessage` remains exported).
+
+- The npm page (`homepage`) and the README link to this SDK's install guide,
+  [giovchat.app/docs/mobile/react-native](https://giovchat.app/docs/mobile/react-native).
+
 ## [0.3.0] - 2026-11-13
 
 ### Added

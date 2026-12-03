@@ -1,5 +1,6 @@
 import type { GiovMessage } from "./types";
 import { parseRatingBlock } from "./rating";
+import { parseNpsBlock } from "./nps";
 import { parseAttachments } from "./attachments";
 import { safeImageUrl } from "./identity";
 
@@ -25,12 +26,14 @@ export function parseMessage(value: unknown): GiovMessage | null {
   const attachments = parseAttachments(m.attachmentId ?? m.attachment_id, m.attachmentPreviews ?? m.attachment_previews);
   // Unknown block types are ignored (protocol versioning); only the rating card is drawn.
   const rating = Array.isArray(m.blocks) ? m.blocks.map(parseRatingBlock).find((block) => block !== null) : undefined;
+  const nps = Array.isArray(m.blocks) ? m.blocks.map(parseNpsBlock).find((block) => block !== null) : undefined;
   return {
     id: m.id, role, content: m.content, createdAt, isBot, isAutomated,
     senderName: role === "agent" && typeof m.senderName === "string" ? m.senderName : undefined,
     ...(human && safeImageUrl(m.senderAvatar) ? { senderAvatar: safeImageUrl(m.senderAvatar) } : {}),
     ...(attachments.length ? { attachments } : {}),
     ...(rating ? { rating } : {}),
+    ...(nps ? { nps } : {}),
     ...(isBot && (m.feedback === "up" || m.feedback === "down") ? { feedback: m.feedback } : {}),
   };
 }

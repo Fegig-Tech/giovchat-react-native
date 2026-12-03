@@ -141,7 +141,7 @@ export const canVoteOn = (message: GiovMessage): boolean =>
 const CODES: Record<string, GiovChatError["code"]> = {
   invalid_rating: "invalid_rating", invalid_feedback: "invalid_feedback", request_not_found: "request_not_found",
   message_not_found: "message_not_found", request_replaced: "request_replaced", rating_closed: "rating_closed",
-  too_many_changes: "too_many_changes",
+  too_many_changes: "too_many_changes", invalid_nps: "invalid_nps", nps_closed: "nps_closed",
 };
 
 /** The documented refusals of the rating and feedback routes, as typed errors. A 404 without a code is a server that lacks the routes. */

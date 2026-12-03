@@ -3,7 +3,7 @@ const { resolve } = require("node:path");
 const { test } = require("node:test");
 require("./setup.cjs");
 
-const { Outbox, ACK_TIMEOUT_MS, MAX_SEND_FAILURES, randomClientId, clampMessage } = require(resolve(__dirname, "../src/outbox.ts"));
+const { Outbox, ACK_TIMEOUT_MS, MAX_SEND_FAILURES, randomClientId, clampMessage, isOverLimit } = require(resolve(__dirname, "../src/outbox.ts"));
 
 test("messages leave in the order they were written, each under one id for good", () => {
   const outbox = new Outbox();
@@ -94,4 +94,12 @@ test("the composer limit is 2000 UTF-16 units (JavaScript string length) and nev
   assert.equal(clampMessage("a".repeat(1999) + "😀"), "a".repeat(1999));
   assert.equal(clampMessage("a".repeat(1998) + "😀b"), "a".repeat(1998) + "😀");
   assert.equal(clampMessage("é".repeat(2100)).length, 2000);
+});
+
+test("a message is over the limit past 2000 UTF-16 units of its trimmed text; nothing is cut", () => {
+  assert.equal(isOverLimit("a".repeat(2000)), false);
+  assert.equal(isOverLimit("a".repeat(2001)), true);
+  assert.equal(isOverLimit("a".repeat(2000) + "   \n"), false, "trailing blanks are trimmed before sending");
+  assert.equal(isOverLimit("a".repeat(1999) + "😀"), true, "an emoji counts as two units, as on the server");
+  assert.equal(isOverLimit(""), false);
 });

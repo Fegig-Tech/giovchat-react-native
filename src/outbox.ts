@@ -166,6 +166,11 @@ export class Outbox {
   }
 }
 
+/** Whether the message (as it will be sent, trimmed) is over the server's limit; the composer then warns and cannot send. */
+export function isOverLimit(text: string, max = MAX_MESSAGE_CHARS): boolean {
+  return text.trim().length > max;
+}
+
 /** Composer text cut to MAX_MESSAGE_CHARS UTF-16 units (JavaScript string length), never through a surrogate pair. */
 export function clampMessage(text: string, max = MAX_MESSAGE_CHARS): string {
   if (text.length <= max) return text;

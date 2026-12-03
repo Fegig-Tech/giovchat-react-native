@@ -112,6 +112,8 @@ export interface GiovMessage {
   isStreaming?: boolean;
   /** The conversation rating card this message carries (team or GiovBot "How did we do?" request). */
   rating?: GiovRatingBlock;
+  /** The NPS survey card this message carries. */
+  nps?: GiovNpsBlock;
   /** The visitor's own thumb on this GiovBot answer. */
   feedback?: "up" | "down";
 }
@@ -130,6 +132,24 @@ export interface GiovRatingBlock {
   comment?: string;
   /** `"replaced"`: a newer card took its place; draw nothing. */
   state?: "replaced";
+}
+
+/** The `nps` block of a message: a 0 to 10 survey (docs/protocol, "NPS survey"). */
+export interface GiovNpsBlock {
+  requestId: string;
+  /** When the card stops accepting answers or changes (epoch ms; the server decides). */
+  closesAt: number;
+  score?: number;
+  comment?: string;
+}
+
+/** The server's answer to an NPS survey. */
+export interface GiovNpsResult {
+  requestId: string;
+  score: number;
+  comment?: string;
+  closesAt: number;
+  answeredAt?: number;
 }
 
 /** The rating card the visitor can answer or change right now (see `useGiovRating`). */

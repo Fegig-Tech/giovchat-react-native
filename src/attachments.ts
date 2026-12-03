@@ -31,6 +31,13 @@ export interface GiovChatPickedFile {
  */
 export interface GiovChatAttachmentPicker {
   pick(options: { allowedTypes: string[]; maxFiles: number; maxSizeMb: number }): Promise<GiovChatPickedFile[]>;
+  /** Optional: false when this picker cannot serve any of the allowed types, so the chat draws no dead attach button. */
+  serves?(allowedTypes: string[]): boolean;
+  /**
+   * Optional: the chat is done with a picked file (it was refused, removed from the message, or sent), so a picker that
+   * copied it (a cache copy) can delete the copy. Never throws.
+   */
+  release?(file: GiovChatPickedFile): void | Promise<void>;
 }
 
 export type GiovAttachmentPreview = { thumb?: string; width?: number; height?: number };

@@ -6,6 +6,7 @@ import {
 } from "./client";
 import { reduceAgentTyping, type AgentTypingState } from "./identity";
 import { chatError, GiovChatError } from "./errors";
+import { markNpsClosed, patchNps } from "./nps";
 import { applyFeedback, markRating, patchRating, pendingRatingRequest, supersedeRatings } from "./rating";
 import { Outbox, type OutboxEntry } from "./outbox";
 import {
@@ -19,7 +20,7 @@ import {
 } from "./attachments";
 import type {
   GiovAnswerFeedback, GiovChatConnectionStatus, GiovChatContact, GiovChatSession, GiovChatSessionStorage, GiovFeedbackValue, GiovMessage,
-  GiovRatingRequest, GiovRatingResult, GiovWidgetConfig, RequestUserInfo,
+  GiovRatingRequest, GiovRatingResult, GiovNpsResult, GiovWidgetConfig, RequestUserInfo,
 } from "./types";
 
 export function missingContactFields(fields: RequestUserInfo = {}, contact: GiovChatContact = {}): RequestUserInfo {
@@ -778,6 +779,21 @@ export function useChatSession(options: Options) {
     }
   }, [noteUnsupported]);
 
+  /** Answers an NPS card (0 to 10). The card on screen is patched on success and made read-only when the server says it is closed. */
+  const submitNps = useCallback(async (requestId: string, score: number, comment?: string): Promise<GiovNpsResult> => {
+    const activeClient = client.current;
+    if (!activeClient) throw new GiovChatError("disconnected", "Chat is not connected.");
+    try {
+      const result = await activeClient.submitNps(score, { comment, requestId });
+      setMessages((previous) => patchNps(previous, result));
+      return result;
+    } catch (failure) {
+      const error = chatError(failure);
+      if (error.code === "nps_closed" || error.code === "request_not_found") setMessages((previous) => markNpsClosed(previous, requestId));
+      throw error;
+    }
+  }, []);
+
   /** Thumbs on a GiovBot answer, shown at once and taken back if the server refuses. `none` removes the vote. */
   const submitAnswerFeedback = useCallback(async (messageId: string, value: GiovFeedbackValue, options: { reason?: string } = {}): Promise<void> => {
     const activeClient = client.current;
@@ -835,7 +851,7 @@ export function useChatSession(options: Options) {
     currentAgentName: currentAgent.name, currentAgentAvatar: currentAgent.avatar, unreadCount: visible ? 0 : unreadCount,
     lastIncoming,
     retry, reset, submitContact, send, retryMessage, discardMessage, notifyTyping, attachmentUrl, registerPushToken, unregisterPushToken,
-    ratingRequest, ratingsSupported, submitRating, submitAnswerFeedback,
+    ratingRequest, ratingsSupported, submitRating, submitNps, submitAnswerFeedback,
     closed, startNew,
   };
 }

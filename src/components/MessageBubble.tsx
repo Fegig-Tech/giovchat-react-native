@@ -8,6 +8,7 @@ import { ChatMarkdown } from "./ChatMarkdown";
 import { AttachmentList } from "./Attachments";
 import { AnswerFeedback, RatingCard, type RateFn, type VoteFn } from "./RatingCard";
 import { canVoteOn } from "../rating";
+import { NpsCard, type NpsFn } from "./NpsCard";
 import { messageSenderLabel } from "../identity";
 import { useGiovChatStrings } from "../i18n";
 import { isLightBackground, secondaryTextOn, textOn } from "../color";
@@ -27,13 +28,15 @@ export interface MessageBubbleProps {
   ratingCard?: boolean;
   /** Answers the card. Without it the card is read-only. */
   onRate?: RateFn;
+  /** Answers the NPS survey card. Without it the card is read-only. */
+  onNps?: NpsFn;
   /** Thumbs under GiovBot answers. Without it no thumbs are drawn. */
   onVote?: VoteFn;
 }
 
 const identity = (url: string) => url;
 
-export function MessageBubble({ message, primaryColor, dark, botName, resolveAttachmentUrl = identity, onRetry, onDiscard, ratingCard = true, onRate, onVote }: MessageBubbleProps) {
+export function MessageBubble({ message, primaryColor, dark, botName, resolveAttachmentUrl = identity, onRetry, onDiscard, ratingCard = true, onRate, onNps, onVote }: MessageBubbleProps) {
   const custom = useWidgetStyles();
   const strings = useGiovChatStrings();
   const isVisitor = message.role === "visitor";
@@ -90,6 +93,9 @@ export function MessageBubble({ message, primaryColor, dark, botName, resolveAtt
         ) : null}
         {ratingCard && message.rating && !isVisitor ? (
           <RatingCard block={message.rating} primaryColor={primaryColor} dark={dark} onRate={onRate} />
+        ) : null}
+        {ratingCard && message.nps && !isVisitor ? (
+          <NpsCard block={message.nps} primaryColor={primaryColor} dark={dark} onAnswer={onNps} />
         ) : null}
         {!message.isStreaming && (
           <Text

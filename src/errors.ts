@@ -7,7 +7,9 @@ export type GiovChatErrorCode =
   | "rate_limited"
   /** Ratings and answer feedback (docs/protocol, "Conversation ratings"). `unsupported`: the server has no such routes. */
   | "unsupported" | "invalid_rating" | "invalid_feedback" | "request_not_found" | "message_not_found"
-  | "request_replaced" | "rating_closed" | "too_many_changes";
+  | "request_replaced" | "rating_closed" | "too_many_changes"
+  /** The NPS survey: `invalid_nps` (400), `nps_closed` (409); a missing card is `request_not_found`. */
+  | "invalid_nps" | "nps_closed";
 
 export class GiovChatError extends Error {
   constructor(

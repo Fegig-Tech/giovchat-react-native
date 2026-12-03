@@ -49,6 +49,10 @@ export interface GiovChatStrings {
   typeNotAllowed: (name: string) => string;
   fileTooLarge: (name: string, maxMb: number) => string;
   tooManyFiles: (max: number) => string;
+  /** Under the composer while the message is over the server's limit. */
+  messageTooLong: (max: number) => string;
+  /** Cancel button of the attach menu. */
+  cancel: string;
   openAttachment: (name: string) => string;
   attachment: string;
   image: string;
@@ -72,6 +76,13 @@ export interface GiovChatStrings {
   ratingChange: string;
   ratingCancel: string;
   ratingClosed: string;
+  /** NPS survey card. */
+  npsScale: string;
+  npsLow: string;
+  npsHigh: string;
+  npsClosed: string;
+  npsScore: (score: number) => string;
+  npsThanks: (score: number) => string;
   ratingFailed: string;
   ratingTooMany: string;
   ratingWait: (seconds: number) => string;
@@ -126,6 +137,8 @@ const en: GiovChatStrings = {
   typeNotAllowed: (name) => `${name}: this file type is not allowed.`,
   fileTooLarge: (name, maxMb) => `${name}: files must be ${maxMb} MB or smaller.`,
   tooManyFiles: (max) => `You can attach up to ${max} files at a time.`,
+  messageTooLong: (max) => `Message is too long. Keep it under ${max} characters.`,
+  cancel: "Cancel",
   openAttachment: (name) => `Open ${name}`,
   attachment: "Attachment",
   image: "Image",
@@ -146,6 +159,12 @@ const en: GiovChatStrings = {
   ratingChange: "Change",
   ratingCancel: "Cancel",
   ratingClosed: "This rating request has closed.",
+  npsScale: "How likely are you to recommend us, from 0 to 10",
+  npsLow: "Not at all likely",
+  npsHigh: "Extremely likely",
+  npsClosed: "This survey has closed.",
+  npsScore: (n) => `${n} out of 10`,
+  npsThanks: (n) => `Thanks · ${n}/10`,
   ratingFailed: "Couldn't send. Please try again.",
   ratingTooMany: "You have changed this rating too many times.",
   ratingWait: (seconds) => `Too many requests. Please wait ${seconds} s and try again.`,
@@ -197,6 +216,8 @@ const fr: GiovChatStrings = {
   typeNotAllowed: (name) => `${name} : ce type de fichier n'est pas autorisé.`,
   fileTooLarge: (name, maxMb) => `${name} : les fichiers doivent faire ${maxMb} Mo maximum.`,
   tooManyFiles: (max) => `Vous pouvez joindre jusqu'à ${max} fichiers à la fois.`,
+  messageTooLong: (max) => `Le message est trop long. Gardez-le sous ${max} caractères.`,
+  cancel: "Annuler",
   openAttachment: (name) => `Ouvrir ${name}`,
   attachment: "Pièce jointe",
   image: "Image",
@@ -217,6 +238,12 @@ const fr: GiovChatStrings = {
   ratingChange: "Modifier",
   ratingCancel: "Annuler",
   ratingClosed: "Cette demande d'évaluation est terminée.",
+  npsScale: "Quelle est la probabilité que vous nous recommandiez, de 0 à 10",
+  npsLow: "Pas du tout probable",
+  npsHigh: "Extrêmement probable",
+  npsClosed: "Ce sondage est terminé.",
+  npsScore: (n) => `${n} sur 10`,
+  npsThanks: (n) => `Merci · ${n}/10`,
   ratingFailed: "Envoi impossible. Réessayez.",
   ratingTooMany: "Vous avez trop souvent modifié cette note.",
   ratingWait: (seconds) => `Trop de demandes. Patientez ${seconds} s puis réessayez.`,
@@ -268,6 +295,8 @@ const es: GiovChatStrings = {
   typeNotAllowed: (name) => `${name}: este tipo de archivo no está permitido.`,
   fileTooLarge: (name, maxMb) => `${name}: los archivos deben pesar ${maxMb} MB o menos.`,
   tooManyFiles: (max) => `Puedes adjuntar hasta ${max} archivos a la vez.`,
+  messageTooLong: (max) => `El mensaje es demasiado largo. Mantenlo por debajo de ${max} caracteres.`,
+  cancel: "Cancelar",
   openAttachment: (name) => `Abrir ${name}`,
   attachment: "Archivo adjunto",
   image: "Imagen",
@@ -288,6 +317,12 @@ const es: GiovChatStrings = {
   ratingChange: "Cambiar",
   ratingCancel: "Cancelar",
   ratingClosed: "Esta solicitud de valoración ha terminado.",
+  npsScale: "¿Qué probabilidad hay de que nos recomiendes, de 0 a 10?",
+  npsLow: "Nada probable",
+  npsHigh: "Muy probable",
+  npsClosed: "Esta encuesta ha terminado.",
+  npsScore: (n) => `${n} de 10`,
+  npsThanks: (n) => `Gracias · ${n}/10`,
   ratingFailed: "No se pudo enviar. Inténtalo de nuevo.",
   ratingTooMany: "Has cambiado esta valoración demasiadas veces.",
   ratingWait: (seconds) => `Demasiadas solicitudes. Espera ${seconds} s e inténtalo de nuevo.`,
@@ -339,6 +374,8 @@ const pt: GiovChatStrings = {
   typeNotAllowed: (name) => `${name}: este tipo de arquivo não é permitido.`,
   fileTooLarge: (name, maxMb) => `${name}: os arquivos devem ter até ${maxMb} MB.`,
   tooManyFiles: (max) => `Você pode anexar até ${max} arquivos por vez.`,
+  messageTooLong: (max) => `A mensagem é muito longa. Mantenha-a abaixo de ${max} caracteres.`,
+  cancel: "Cancelar",
   openAttachment: (name) => `Abrir ${name}`,
   attachment: "Anexo",
   image: "Imagem",
@@ -359,6 +396,12 @@ const pt: GiovChatStrings = {
   ratingChange: "Alterar",
   ratingCancel: "Cancelar",
   ratingClosed: "Este pedido de avaliação foi encerrado.",
+  npsScale: "Qual a probabilidade de você nos recomendar, de 0 a 10",
+  npsLow: "Nada provável",
+  npsHigh: "Extremamente provável",
+  npsClosed: "Esta pesquisa foi encerrada.",
+  npsScore: (n) => `${n} de 10`,
+  npsThanks: (n) => `Obrigado · ${n}/10`,
   ratingFailed: "Não foi possível enviar. Tente novamente.",
   ratingTooMany: "Você alterou esta avaliação vezes demais.",
   ratingWait: (seconds) => `Muitas solicitações. Aguarde ${seconds} s e tente novamente.`,
@@ -410,6 +453,8 @@ const de: GiovChatStrings = {
   typeNotAllowed: (name) => `${name}: Dieser Dateityp ist nicht erlaubt.`,
   fileTooLarge: (name, maxMb) => `${name}: Dateien dürfen höchstens ${maxMb} MB groß sein.`,
   tooManyFiles: (max) => `Du kannst bis zu ${max} Dateien auf einmal anhängen.`,
+  messageTooLong: (max) => `Die Nachricht ist zu lang. Halte sie unter ${max} Zeichen.`,
+  cancel: "Abbrechen",
   openAttachment: (name) => `${name} öffnen`,
   attachment: "Anhang",
   image: "Bild",
@@ -430,6 +475,12 @@ const de: GiovChatStrings = {
   ratingChange: "Ändern",
   ratingCancel: "Abbrechen",
   ratingClosed: "Diese Bewertungsanfrage ist beendet.",
+  npsScale: "Wie wahrscheinlich ist es, dass du uns weiterempfiehlst, von 0 bis 10",
+  npsLow: "Überhaupt nicht wahrscheinlich",
+  npsHigh: "Äußerst wahrscheinlich",
+  npsClosed: "Diese Umfrage ist beendet.",
+  npsScore: (n) => `${n} von 10`,
+  npsThanks: (n) => `Danke · ${n}/10`,
   ratingFailed: "Senden fehlgeschlagen. Bitte versuche es erneut.",
   ratingTooMany: "Du hast diese Bewertung zu oft geändert.",
   ratingWait: (seconds) => `Zu viele Anfragen. Warte ${seconds} s und versuche es erneut.`,

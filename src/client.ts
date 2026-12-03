@@ -1,8 +1,9 @@
 import type {
-  GiovChatContact, GiovChatSession, GiovFeedbackValue, GiovMessage, GiovRatingResult, GiovWidgetConfig, MessageHandler, StatusHandler,
+  GiovChatContact, GiovChatSession, GiovFeedbackValue, GiovMessage, GiovRatingResult, GiovNpsResult, GiovWidgetConfig, MessageHandler, StatusHandler,
 } from "./types";
 import { GiovChatError, chatError, retryAfterSeconds } from "./errors";
 import { object, parseMessage } from "./protocol";
+import { parseNpsResult, validateNps } from "./nps";
 import { MAX_FEEDBACK_REASON, MAX_RATING_COMMENT, parseRatingFrame, parseRatingResult, ratingError, type GiovRatingFrame } from "./rating";
 import { safeImageUrl } from "./identity";
 import { deviceLocale } from "./i18n";
@@ -20,7 +21,7 @@ import {
 export const DEFAULT_BASE_URL = "https://api.giovchat.app";
 
 /** Keep in step with package.json; sent so the dashboard can show where the chat is installed. */
-export const SDK_VERSION = "0.3.0";
+export const SDK_VERSION = "0.4.0";
 export const CLIENT_HEADER = { "X-Giov-Client": `react-native/${SDK_VERSION}` };
 
 export function normalizeBaseUrl(value: string): string {
@@ -684,6 +685,20 @@ export class ChatClient {
     const body = await this.visitorPost("/rating", { score, ...(options.requestId ? { requestId: options.requestId } : {}), ...(comment ? { comment } : {}) });
     const result = parseRatingResult(body, options.requestId);
     if (!result) throw new GiovChatError("invalid_response", "Invalid rating response.");
+    return result;
+  }
+
+  /**
+   * Answers the conversation's NPS survey (`POST /conversations/{id}/nps`, score 0 to 10). The same answer again is a
+   * no-op; a different one replaces it for 24 hours. Rejects with a `GiovChatError` whose code is `invalid_nps`,
+   * `request_not_found`, `nps_closed`, `rate_limited`, `unsupported` (an older server) or a transport code.
+   */
+  async submitNps(score: number, options: { comment?: string; requestId?: string } = {}): Promise<GiovNpsResult> {
+    validateNps(score, options.comment);
+    const comment = options.comment?.trim();
+    const body = await this.visitorPost("/nps", { score, ...(options.requestId ? { requestId: options.requestId } : {}), ...(comment ? { comment } : {}) });
+    const result = parseNpsResult(body, options.requestId);
+    if (!result) throw new GiovChatError("invalid_response", "Invalid survey response.");
     return result;
   }
 

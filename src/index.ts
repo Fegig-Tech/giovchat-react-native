@@ -8,6 +8,8 @@ export type {
   GiovFeedbackValue,
   GiovMessage,
   GiovRatingBlock,
+  GiovNpsBlock,
+  GiovNpsResult,
   GiovRatingRequest,
   GiovRatingResult,
   GiovRatingScore,
@@ -39,7 +41,8 @@ export type {
   GiovStreamEvent,
   GiovUploadResult,
 } from "./client";
-export { Outbox, ACK_TIMEOUT_MS, MAX_SEND_FAILURES, MAX_MESSAGE_CHARS, clampMessage } from "./outbox";
+export { Outbox, ACK_TIMEOUT_MS, MAX_SEND_FAILURES, MAX_MESSAGE_CHARS, clampMessage, isOverLimit } from "./outbox";
+export { createBuiltInPicker, pickerKinds, type PickerModules } from "./builtInPicker";
 export type { OutboxEntry, OutboxState } from "./outbox";
 export { parseChatMarkdown, parseInline, plainText } from "./markdown";
 export type { Block as ChatMarkdownBlock, InlineNode as ChatMarkdownInline } from "./markdown";
@@ -71,6 +74,9 @@ export type { GiovRatingController } from "./ratingStore";
 export { MAX_FEEDBACK_REASON, MAX_RATING_COMMENT, nextFeedback, parseRatingFrame, patchRating, pendingRatingRequest, ratingPhase, supersedeRatings } from "./rating";
 export type { GiovRatingFrame } from "./rating";
 export { RatingCard, AnswerFeedback } from "./components/RatingCard";
+export { NpsCard } from "./components/NpsCard";
+export type { NpsCardProps, NpsFn } from "./components/NpsCard";
+export { parseNpsBlock, npsPhase, npsFailure, patchNps } from "./nps";
 export type { RatingCardProps, RateFn, VoteFn } from "./components/RatingCard";
 export { GiovChatError } from "./errors";
 export type { GiovChatErrorCode } from "./errors";

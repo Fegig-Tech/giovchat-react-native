@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useImperativeHandle, useMemo, useRef, us
 import {
   AccessibilityInfo,
   ActivityIndicator,
+  Alert,
   FlatList,
   KeyboardAvoidingView,
   Modal,
@@ -30,7 +31,8 @@ import { Branding } from "./components/Branding";
 import { GiovChatStringsContext, resolveStrings, type GiovChatStrings } from "./i18n";
 import { headerIdentity, messageSenderLabel } from "./identity";
 import { plainText } from "./markdown";
-import { clampMessage } from "./outbox";
+import { isOverLimit, MAX_MESSAGE_CHARS } from "./outbox";
+import { createBuiltInPicker, loadPickerModules } from "./builtInPicker";
 import { textOn } from "./color";
 import {
   DEFAULT_ATTACHMENT_POLICY,
@@ -107,10 +109,12 @@ export interface GiovChatProps {
   strings?: Partial<GiovChatStrings>;
 
   /**
-   * Enables attachments: the host's own file or image picker. Visitors can attach only what the
-   * agent allows; without a picker the attach button is hidden.
+   * The file or image picker. Left out, the chat uses the app's `expo-image-picker` and
+   * `expo-document-picker` (or `@react-native-documents/picker`) when installed; with none of them the
+   * attach button is hidden. Pass your own to choose how files are picked, or `null` to turn attachments
+   * off. Visitors can attach only what the agent allows.
    */
-  attachmentPicker?: GiovChatAttachmentPicker;
+  attachmentPicker?: GiovChatAttachmentPicker | null;
 
   /**
    * Stay connected while the chat is hidden (and the app is in the foreground) so new replies are
@@ -298,10 +302,32 @@ const GiovChatInstance = React.forwardRef<GiovChatHandle, GiovChatProps>(functio
   const isDark = themeSetting === "dark" || (themeSetting === "auto" && systemScheme === "dark");
   const handleClose = useCallback(() => onClose?.(), [onClose]);
   const policy = config?.attachments ?? DEFAULT_ATTACHMENT_POLICY;
+  const builtInPicker = useMemo(() => {
+    if (attachmentPicker !== undefined) return null;
+    const choose = () => new Promise<"photos" | "files" | null>((resolve) => {
+      Alert.alert(strings.attachFile, undefined, [
+        { text: strings.image, onPress: () => resolve("photos") },
+        { text: strings.attachment, onPress: () => resolve("files") },
+        { text: strings.cancel, style: "cancel", onPress: () => resolve(null) },
+      ], { cancelable: true, onDismiss: () => resolve(null) });
+    });
+    return createBuiltInPicker(loadPickerModules(), choose);
+  }, [attachmentPicker, strings]);
+  const picker = attachmentPicker === undefined ? builtInPicker ?? undefined : attachmentPicker ?? undefined;
   // Uploads need a conversation: the first message starts it, then files can follow.
-  const canAttach = !!attachmentPicker && chat.hasConversation && !chat.closed && policy.enabled && policy.allowedTypes.length > 0;
+  const canAttach = !!picker && picker.serves?.(policy.allowedTypes) !== false && chat.hasConversation && !chat.closed && policy.enabled && policy.allowedTypes.length > 0;
   const composing = phase === "ready" || phase === "connecting" || phase === "active";
-  const canSend = composing && !sending && (!!input.trim() || files.length > 0);
+  // A long paste is kept whole and flagged: nothing is cut silently, and Send waits until it fits.
+  const overLimit = isOverLimit(input);
+  const canSend = composing && !sending && !overLimit && (!!input.trim() || files.length > 0);
+  // Announced once, when the message goes over: through the screen reader's announcement, not also a live region.
+  useEffect(() => {
+    if (overLimit) AccessibilityInfo.announceForAccessibility?.(strings.messageTooLong(MAX_MESSAGE_CHARS));
+  }, [overLimit, strings]);
+  // A picker that copied files (the built-in one's cache copies) deletes them once the chat is done with them.
+  const releaseFiles = (list: readonly GiovChatPickedFile[]) => {
+    for (const file of list) { try { void Promise.resolve(picker?.release?.(file)).catch(() => undefined); } catch { /* best effort */ } }
+  };
   const handleSend = async () => {
     const text = input.trim();
     if (!canSend) return;
@@ -310,20 +336,25 @@ const GiovChatInstance = React.forwardRef<GiovChatHandle, GiovChatProps>(functio
       setInput((current) => current.trim() === text ? "" : current);
       setFiles((current) => current === sentFiles ? [] : current);
       setFileProblem(null);
+      releaseFiles(sentFiles);
     }
   };
   const handleAttach = async () => {
-    if (!attachmentPicker) return;
+    if (!picker) return;
     setFileProblem(null);
     try {
-      const picked = await attachmentPicker.pick({ allowedTypes: policy.allowedTypes, maxFiles: Math.max(1, MAX_ATTACHED_FILES - files.length), maxSizeMb: policy.maxSizeMb });
+      const picked = await picker.pick({ allowedTypes: policy.allowedTypes, maxFiles: Math.max(1, MAX_ATTACHED_FILES - files.length), maxSizeMb: policy.maxSizeMb });
       const { accepted, problems } = validateAttachments(picked, files.length, policy);
       if (accepted.length) setFiles((current) => [...current, ...accepted]);
+      releaseFiles(picked.filter((file) => !accepted.includes(file)));
       if (problems.length) setFileProblem(problems.map((problem) => problemText(problem, strings)).join(" "));
     } catch { /* The picker was dismissed or failed; nothing changes. */ }
   };
   const onRateCard = useCallback(async (requestId: string, score: number, comment: string) => {
     await live.current.submitRating(score, { requestId, comment });
+  }, []);
+  const onNpsCard = useCallback(async (requestId: string, score: number, comment: string) => {
+    await live.current.submitNps(requestId, score, comment);
   }, []);
   const onVote = useCallback((messageId: string, value: GiovFeedbackValue, reason?: string) =>
     live.current.submitAnswerFeedback(messageId, value, { reason }), []);
@@ -419,6 +450,7 @@ const GiovChatInstance = React.forwardRef<GiovChatHandle, GiovChatProps>(functio
                   onDiscard={(message) => message.clientMessageId && chat.discardMessage(message.clientMessageId)}
                   ratingCard={ratingCard}
                   onRate={chat.ratingsSupported ? onRateCard : undefined}
+                  onNps={chat.ratingsSupported ? onNpsCard : undefined}
                   onVote={answerFeedback && chat.ratingsSupported ? onVote : undefined}
                 />
               )}
@@ -437,7 +469,7 @@ const GiovChatInstance = React.forwardRef<GiovChatHandle, GiovChatProps>(functio
                         </Text>
                         {!sending && (
                           <TouchableOpacity
-                            onPress={() => setFiles((current) => current.filter((_, i) => i !== index))}
+                            onPress={() => { releaseFiles([file]); setFiles((current) => current.filter((_, i) => i !== index)); }}
                             accessibilityRole="button"
                             accessibilityLabel={strings.removeAttachment(file.name)}
                             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
@@ -466,6 +498,7 @@ const GiovChatInstance = React.forwardRef<GiovChatHandle, GiovChatProps>(functio
                 </TouchableOpacity>
               </View>
             ) : (
+            <>
             <View
               style={[
                 styles.composerRow,
@@ -498,8 +531,7 @@ const GiovChatInstance = React.forwardRef<GiovChatHandle, GiovChatProps>(functio
                   custom.input,
                 ]}
                 value={input}
-                // Over the limit (a long paste) the text is cut at 2000, never dropped, and never through an emoji.
-                onChangeText={(value) => { setInput(clampMessage(value)); if (value.trim()) chat.notifyTyping(); }}
+                onChangeText={(value) => { setInput(value); if (value.trim()) chat.notifyTyping(); }}
                 placeholder={config?.textArea ?? strings.composerPlaceholder}
                 placeholderTextColor={custom.hint.color ?? (isDark ? "#484848" : "#b0b0b0")}
                 accessibilityLabel={strings.messageInput}
@@ -522,6 +554,17 @@ const GiovChatInstance = React.forwardRef<GiovChatHandle, GiovChatProps>(functio
                 <Text style={[styles.sendIcon, { color: buttonInk }, custom.buttonText]}>↑</Text>
               </TouchableOpacity>
             </View>
+            {overLimit && (
+              <View style={[styles.tooLong, { backgroundColor: bgColor }]}>
+                <Text
+                  testID="giov-too-long"
+                  style={[styles.fileProblem, custom.errorText]}
+                >
+                  {strings.messageTooLong(MAX_MESSAGE_CHARS)}
+                </Text>
+              </View>
+            )}
+            </>
             )}
           </KeyboardAvoidingView>
         )}
@@ -595,6 +638,7 @@ const styles = StyleSheet.create({
   listContent: { paddingBottom: 12 },
   files: { paddingHorizontal: 10, paddingTop: 8, borderTopWidth: StyleSheet.hairlineWidth, gap: 6 },
   fileProblem: { color: "#dc2626", fontSize: 12 },
+  tooLong: { paddingHorizontal: 14, paddingBottom: 8 },
   fileChips: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
   fileChip: { flexDirection: "row", alignItems: "center", gap: 6, borderRadius: 14, paddingHorizontal: 10, paddingVertical: 5, maxWidth: 220 },
   fileChipText: { fontSize: 12, flexShrink: 1 },

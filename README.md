@@ -2,6 +2,8 @@
 
 React Native SDK for the GiovChat live chat platform: the same conversation your website visitors have with the web widget, as a native screen in your app. Widget settings (colours, greeting, pre-chat fields, GiovBot name and avatar, attachment policy) are managed in the **Agent Dashboard**; the SDK fetches them with your tenant key.
 
+**Install guide:** [giovchat.app/docs/mobile/react-native](https://giovchat.app/docs/mobile/react-native)
+
 What it does, matching the web widget:
 
 - Replies stream in as GiovBot writes them, formatted with the same Chat Markdown (bold, lists, links, code, quotes).
@@ -101,7 +103,13 @@ The session token is a private credential. Keep it in secure storage, never log 
 
 ## Attachments
 
-Attachments appear once the conversation has started, when you pass an `attachmentPicker` **and** the published GiovBot agent allows them (Dashboard → GiovBot → agent settings). Visitors can pick only the types and sizes the agent allows, up to 5 files per message; the server checks again. Images show inline with their shape reserved; other files open in the browser through an authenticated link.
+Attachments appear once the conversation has started, when a picker is available **and** the published GiovBot agent allows them (Dashboard → GiovBot → agent settings).
+
+### Built-in picker
+
+With nothing passed, the chat uses the picker libraries your app already has, so it adds no native module of its own: `expo-image-picker` (photos, through the system photo picker) and `expo-document-picker` (files), or `@react-native-documents/picker` (files). They are optional peer dependencies (`expo-image-picker` 16 or newer, `expo-document-picker`, `@react-native-documents/picker`): install the ones you want (`npx expo install expo-image-picker expo-document-picker`) and the attach button appears. The SDK finds them with a `require` inside `try`, so **Metro must allow optional dependencies**: the React Native preset and Expo do; a custom Metro config needs `resolver.allowOptionalDependencies: true`. Install `expo-file-system` as well and the picker also deletes the cache copy of a file once it was refused, removed or sent. When photos and other files are both allowed, a small menu asks which; when only images are allowed it opens the photo library. Neither Expo picker asks for storage or photo-library permission. With none of these libraries installed, or none that can pick the allowed types (only the photo library when the agent allows documents), the attach button stays hidden. A pick with more files than fit says "You can attach up to N files at a time.". Pass your own `attachmentPicker` (below) to pick differently, or `attachmentPicker={null}` to turn attachments off.
+
+The chat checks what was picked against the agent's policy (allowed types, size limit, 5 files) and shows the usual sentence for anything it refuses; uploads report progress in the composer, and a failed upload can be retried. Visitors can pick only the types and sizes the agent allows, up to 5 files per message; the server checks again. Images show inline with their shape reserved; other files open in the browser through an authenticated link.
 
 The picker returns `{ uri, name, type, size?, width?, height?, thumbnail? }` objects, or `[]` when the visitor cancels.
 
@@ -323,7 +331,7 @@ Headless clients use `ChatClient.submitRating`, `ChatClient.submitAnswerFeedback
 | `styleOverrides` | `GiovChatStyleOverrides` | none | Allowlisted font and colour overrides, including the `branding` footer slot |
 | `locale` | `string` | Device language | Interface language |
 | `strings` | `Partial<GiovChatStrings>` | none | Replace any interface string |
-| `attachmentPicker` | `GiovChatAttachmentPicker` | none | Enables attachments (when the agent allows them) |
+| `attachmentPicker` | `GiovChatAttachmentPicker \| null` | built-in (Expo pickers, if installed) | Your own picker; `null` turns attachments off |
 | `keepConnected` | `boolean` | `false` | Stay connected while hidden to count unread replies |
 | `onUnreadCountChange` | `(count: number) => void` | — | Unread agent replies while hidden |
 | `onConversationStart` | `(id: string) => void` | — | Called once with the conversation ID |

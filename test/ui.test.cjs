@@ -212,7 +212,7 @@ test("a reply that arrives on the socket is announced to screen readers", async 
   });
 });
 
-test("long pasted text is cut at 2000 UTF-16 units without splitting an emoji, and typing goes on while a file uploads", async () => {
+test("long pasted text is kept whole, and typing goes on while a file uploads", async () => {
   let release;
   await withServer({ attachments: { enabled: true, allowedTypes: ["application/pdf"], maxSizeMb: 5 } }, async () => {
     const base = globalThis.fetch;
@@ -224,10 +224,9 @@ test("long pasted text is cut at 2000 UTF-16 units without splitting an emoji, a
     await settle(widget, () => widget.root.findAllByProps({ accessibilityLabel: "Send message" }).length === 1);
     const input = () => widget.root.findByType("TextInput");
     assert.equal(input().props.maxLength, undefined, "no native limit that could drop a paste");
-    await act(async () => input().props.onChangeText("a".repeat(1999) + "😀" + "more"));
-    assert.equal(input().props.value, "a".repeat(1999), "the emoji that would be cut in half is left out");
     await act(async () => input().props.onChangeText("x".repeat(2500)));
-    assert.equal(input().props.value.length, 2000);
+    assert.equal(input().props.value.length, 2500, "a paste is never cut silently");
+    await act(async () => input().props.onChangeText(""));
 
     await act(async () => input().props.onChangeText("first"));
     await act(async () => { await widget.root.findByProps({ accessibilityLabel: "Send message" }).props.onPress(); });
@@ -265,4 +264,30 @@ test("an image that failed to load says so, and loads again when its link is ren
   assert.equal(image().props.source.uri, "https://api.test/f/p.png?token=new");
   assert.equal(texts(list).includes("Image unavailable"), false, "the new link is tried");
   await act(async () => list.unmount());
+});
+
+test("a paste over 2000 characters is kept whole, warns under the composer, blocks Send and clears when it fits", async () => {
+  await withServer({}, async () => {
+    const widget = await render(React.createElement(GiovChat, { tenantKey: "t", mode: "fullscreen", locale: "en" }));
+    await settle(widget, () => widget.root.findAllByProps({ accessibilityLabel: "Send message" }).length === 1);
+    const input = () => widget.root.findByType("TextInput");
+    const send = () => widget.root.findByProps({ accessibilityLabel: "Send message" });
+    const warning = () => widget.root.findAllByProps({ testID: "giov-too-long" }).filter((node) => typeof node.type === "string");
+    await act(async () => input().props.onChangeText("a".repeat(2000)));
+    assert.equal(warning().length, 0);
+    assert.equal(send().props.disabled, false);
+    announcements.length = 0;
+    const long = "a".repeat(2500);
+    await act(async () => input().props.onChangeText(long));
+    assert.equal(input().props.value, long, "the paste is not cut");
+    assert.equal(warning().length, 1);
+    assert.deepEqual([].concat(warning()[0].props.children), ["Message is too long. Keep it under 2000 characters."]);
+    assert.equal(warning()[0].props.accessibilityLiveRegion, undefined, "announced once, not through a live region as well");
+    assert.equal(send().props.disabled, true, "Send waits until the message fits");
+    assert.equal(announcements.filter((text) => text === "Message is too long. Keep it under 2000 characters.").length, 1, "screen readers hear it once");
+    await act(async () => input().props.onChangeText("a".repeat(1500)));
+    assert.equal(warning().length, 0, "the warning goes once the message fits");
+    assert.equal(send().props.disabled, false);
+    await act(async () => widget.unmount());
+  });
 });
